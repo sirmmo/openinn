@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><clipPath id="c"><rect width="100" height="100" rx="20"/></clipPath></defs><g clip-path="url(#c)"><rect width="100" height="100" fill="#17131f"/><circle cx="50" cy="52" r="44" fill="#2a2238"/><g transform="translate(8.000000000000002 8.000000000000002) scale(0.84)">
+      <!-- body -->
+      <rect x="14" y="52" width="72" height="34" rx="5" fill="#9b5f32" stroke="#1c1424" stroke-width="3.5"/>
+      <rect x="24" y="52" width="9" height="34" fill="#f2c14e" stroke="#1c1424" stroke-width="2.5"/>
+      <rect x="67" y="52" width="9" height="34" fill="#f2c14e" stroke="#1c1424" stroke-width="2.5"/>
+      <!-- mouth -->
+      <path d="M16 50 L84 50 L84 40 L16 40 Z" fill="#4a0f1e"/>
+      <path d="M44 52 Q40 66 50 70 Q60 66 56 52 Z" fill="#e4572e" stroke="#1c1424" stroke-width="2.5"/>
+      <path d="M17 52 L22 43 L27 52 L32 43 L37 52 M63 52 L68 43 L73 52 L78 43 L83 52" fill="#fff8e6" stroke="#1c1424" stroke-width="2" stroke-linejoin="round"/>
+      <!-- lid -->
+      <path d="M12 38 L12 30 Q12 12 50 12 Q88 12 88 30 L88 38 Z" fill="#b5763a" stroke="#1c1424" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M23 38 L23 18 L32 15 L32 38 Z M68 38 L68 15 L77 18 L77 38 Z" fill="#f2c14e" stroke="#1c1424" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M17 38 L22 47 L27 38 L32 47 L37 38 M63 38 L68 47 L73 38 L78 47 L83 38" fill="#fff8e6" stroke="#1c1424" stroke-width="2" stroke-linejoin="round"/>
+      <!-- eyes -->
+      <ellipse cx="42" cy="27" rx="6" ry="6" fill="#ffe37a" stroke="#1c1424" stroke-width="2.5"/>
+      <ellipse cx="58" cy="27" rx="6" ry="6" fill="#ffe37a" stroke="#1c1424" stroke-width="2.5"/>
+      <rect x="40.8" y="22" width="2.4" height="10" rx="1.2" fill="#1c1424"/>
+      <rect x="56.8" y="22" width="2.4" height="10" rx="1.2" fill="#1c1424"/></g></g></svg>

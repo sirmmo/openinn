@@ -1,0 +1,18 @@
+{
+  "id": "./?game=village-inn",
+  "name": "The Wheatsheaf",
+  "short_name": "Wheatsheaf",
+  "description": "Keep a village inn on the green: build and furnish by day, serve farmhands, peddlers, soldiers and pilgrims by night.",
+  "start_url": "./?game=village-inn",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#a9d4ef",
+  "theme_color": "#4a5f2e",
+  "categories": ["games", "simulation", "strategy"],
+  "icons": [
+    { "src": "icons/village-inn/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/village-inn/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/village-inn/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

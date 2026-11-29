@@ -45,6 +45,8 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: sh tools/site.sh
+      - name: Stamp the service worker with the commit, so a deploy replaces the offline copy
+        run: sed -i "s/__BUILD__/${GITHUB_SHA::12}/" _site/play/sw.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -1,7 +1,9 @@
 #!/bin/sh
 # Builds the site into _site/: the documentation at the root (site/ and docs/*.md, rendered by
 # tools/md.py), and the game in play/: the page (web/), the engine as WebAssembly, and every
-# ruleset in games/ with a files.json listing its files.
+# ruleset in games/ with a files.json listing its files. The page installs as an app, one per ruleset
+# (manifest-<id>.webmanifest); the Pages workflow stamps the service worker (play/sw.js) with the
+# commit id.
 #   sh tools/site.sh            (then: python3 -m http.server -d _site 8000)
 set -e
 cd "$(dirname "$0")/.."
@@ -19,6 +21,11 @@ for g in games/*/; do
   cp "$g"*.html "$g"*.css "_site/play/games/$id/" 2>/dev/null || true   # help and theme
   (cd "_site/play/games/$id" && ls *.gbx *.inn *.idle idle.toml params.toml 2>/dev/null | sort | awk 'BEGIN{printf "["} {printf "%s\"%s\"", (NR>1?",":""), $0} END{print "]"}' > files.json)
 done
+
+# What the service worker (sw.js) stores for offline play, besides the page and its code: every
+# file of the game but the worker itself and the licence texts.
+(cd _site/play && find . -type f ! -name sw.js ! -name offline.json ! -name '*.txt' | sed 's#^\./##' | sort |
+  awk 'BEGIN{printf "["} {printf "%s\"%s\"", (NR>1?",":""), $0} END{print "]"}' > offline.json)
 
 # The documentation.
 cp site/index.html site/docs.css _site/; cp site/*.jpg _site/ 2>/dev/null || true

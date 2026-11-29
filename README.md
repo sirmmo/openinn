@@ -41,6 +41,17 @@ away. Its files sit next to the ruleset's: `idle.toml`, `params.toml`, `*.idle`.
 [The Wheatsheaf](https://ingmmo.com/openinn/play/?game=village-inn) ·
 **Documentation:** https://ingmmo.com/openinn/
 
+## Install it
+
+Each ruleset installs as its own app, with its own name and icon: open its play page and choose
+**Install the app** in the menu (☰), or the install button in the address bar (Chrome, Edge,
+Android). On an iPhone or iPad, open it in Safari and tap **Share › Add to Home Screen**. The app
+opens full screen and plays offline: on the first visit the page stores the engine, the three
+rulesets and their models (about 12 MB), so seasons, endless inns and saves all work without a
+connection (only the Google fonts fall back to the system's). The page links the ruleset's manifest
+(`web/manifest-<id>.webmanifest`, icons in `web/icons/<id>/`) by `?game=`, in `web/js/app.js`; the
+service worker is `web/sw.js`, and the Wavedash and itch.io builds leave it out.
+
 ## How a ruleset works
 
 * Every dug **cell is a GlassBox place**; neighbouring cells are joined. Layers (maps) such as
@@ -93,6 +104,7 @@ sends a command.
 | `crates/openinn-web/` | The engine as WebAssembly: `start`, `apply`, `view`, `save` messages |
 | `web/` | The page: `js/engine.js` (wasm), `js/view.js` (three.js), `js/main.js` (interface) |
 | `site/`, `docs/` | The documentation site: the overview page, and the pages rendered from `docs/*.md` |
+| `web/js/app.js`, `web/sw.js` | Installing as an app: one manifest per ruleset (`web/manifest-<id>.webmanifest`, `web/icons/<id>/`), and offline play |
 | `tools/site.sh` | Builds `_site/` for GitHub Pages: the documentation at the root, the game in `play/` |
 
 Still to come: staff to hire for the night, and more rulesets.

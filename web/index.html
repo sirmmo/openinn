@@ -6,6 +6,15 @@
 <title>OpenInn</title>
 <meta name="description" content="Keep an inn: dig and furnish by day, serve your guests by night. Every rule is a GlassBox script.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='26' height='26' rx='5' fill='%23704a2e' stroke='%23221b2e' stroke-width='2'/%3E%3Cpath d='M10 11h10v11a4 4 0 0 1-4 4h-2a4 4 0 0 1-4-4z' fill='%23f2c14e' stroke='%23221b2e' stroke-width='1.5'/%3E%3Cpath d='M20 14h2.5a2.5 2.5 0 0 1 0 5H20' fill='none' stroke='%23221b2e' stroke-width='1.5'/%3E%3Cpath d='M10 11c0-2 2-3 3.5-2 1-2 4-2 5 0 1.5 0 2 1 1.5 2z' fill='%23fff8e6' stroke='%23221b2e' stroke-width='1.2'/%3E%3C/svg%3E">
+<!-- Each ruleset installs as its own app: js/app.js points these at its manifest, icons and colours. -->
+<link rel="manifest" href="manifest-dungeon-inn.webmanifest">
+<link rel="apple-touch-icon" href="icons/dungeon-inn/apple-touch-icon.png">
+<meta name="theme-color" content="#17131f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="OpenInn">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script src="js/app.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
 <script src="js/wavedash.js"></script>
@@ -93,6 +102,8 @@
     <button id="mExport">Export to Dwellings (JSON)</button>
     <button id="mLink">Copy a link to this inn's seed</button>
     <button id="mSave">Download the save</button>
+    <button id="mInstall" hidden>Install the app<small>Home-screen icon, full screen, plays offline</small></button>
+    <p id="mInstallHint" class="hint" hidden>To install: tap <b>Share</b>, then <b>Add to Home Screen</b>.</p>
   </div>
 
   <div id="guestCard" class="card" hidden></div>
@@ -118,6 +129,8 @@
     <p class="small">Controls: click a glowing square to dig or build; drag to move the view, right-drag
       (or two fingers) to turn it, wheel or pinch to zoom; space pauses the night. <kbd>R</kbd> (or Turn)
       turns furniture; click the inn's name to give it your own.</p>
+    <p class="small" id="installNote" hidden>Install it as an app from the menu (☰ › Install the app; on an
+      iPhone or iPad, Share › Add to Home Screen): it opens full screen and plays offline.</p>
     <p class="small">Every rule of the inn is a <a href="../rulesets.html">GlassBox script</a>; <a href="../">OpenInn's documentation</a> explains how to write your own. Code: GPL-3.0.</p>
     <button class="primary" id="helpClose">To work</button>
   </div>

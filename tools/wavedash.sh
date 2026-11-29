@@ -76,8 +76,13 @@ for g in $GAMES; do
   mkdir -p "$b/games"
   for f in _site/play/*; do [ "$f" = _site/play/games ] || cp -r "$f" "$b/"; done
   cp -r "_site/play/games/$g" "$b/games/"
-  edit "$b/js/main.js" -e "s#params.get('game') || 'dungeon-inn'#params.get('game') || '$g'#"
-  grep -q "params.get('game') || '$g'" "$b/js/main.js" || { echo "web/js/main.js no longer picks its ruleset the way this script expects" >&2; exit 1; }
+  # No service worker (offline play is for the installed app, and a worker must not claim the
+  # platform's frame); the page registers none in a frame anyway.
+  rm -f "$b/sw.js" "$b/offline.json"
+  for js in main.js app.js; do
+    edit "$b/js/$js" -e "s#params.get('game') || 'dungeon-inn'#params.get('game') || '$g'#"
+    grep -q "params.get('game') || '$g'" "$b/js/$js" || { echo "web/js/$js no longer picks its ruleset the way this script expects" >&2; exit 1; }
+  done
   edit "$b/index.html" -e "s#<a href=\"\\.\\./rulesets\\.html\">#<a href=\"$DOCS/rulesets.html\" target=\"_blank\" rel=\"noopener\">#" \
     -e "s#<a href=\"\\.\\./\">#<a href=\"$DOCS/\" target=\"_blank\" rel=\"noopener\">#"
   push "$g" "wavedash/$g" "$b"
