@@ -1,0 +1,27 @@
+{
+  "stats": {
+    "nights_opened": { "on": "phase", "where": { "phase": "night" } },
+    "guests_served": { "delta": "stats.served" },
+    "happy_guests": { "delta": "stats.happy" },
+    "silver_earned": { "delta": "stats.earned" },
+    "best_reputation": { "best": "global.Reputation" }
+  },
+  "achievements": {
+    "FIRST_SEASON": { "on": "over" },
+    "FULL_HOUSE": { "when": { "guests": ">= 14" } },
+    "MUCKED_OUT": { "night": { "max.Muck.stables": "< 2" }, "tonight": { "served.stabling": ">= 3" } },
+    "ROYAL_MESSENGER": { "on": "leave", "where": { "kind": "messenger", "mood": ">= 0.5", "why": "!= shown the door" } },
+    "PILGRIM": { "on": "serve", "where": { "service": "prayer", "kind": "pilgrim" } },
+    "SCHOLAR": { "on": "serve", "where": { "service": "read", "kind": "scholar" } },
+    "BEST_ALE": { "on": "serve", "where": { "service": "bestale" } },
+    "MAYPOLE": { "when": { "units.maypole": ">= 1" } },
+    "DANCING": { "on": "serve", "where": { "service": "song", "combos": "dancing" } },
+    "WELL_FURNISHED": { "when": { "combos": ">= 8" } },
+    "MARKET_MILESTONE": { "on": "idle", "where": { "kind": "milestone" } },
+    "ALL_MILESTONES": { "when": { "idle.milestones": ">= 7" } },
+    "PASS_ON": { "on": "idle", "where": { "kind": "prestige", "id": "sell" } },
+    "WARRANT": { "on": "idle", "where": { "kind": "prestige", "id": "warrant" } },
+    "ROYAL_SNUB": { "on": "leave", "where": { "kind": "messenger", "why": "shown the door" } },
+    "MUCK_INDOORS": { "when": { "open": 1, "max.Muck.taproom": ">= 1" } }
+  }
+}

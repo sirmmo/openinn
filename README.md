@@ -52,6 +52,29 @@ connection (only the Google fonts fall back to the system's). The page links the
 (`web/manifest-<id>.webmanifest`, icons in `web/icons/<id>/`) by `?game=`, in `web/js/app.js`; the
 service worker is `web/sw.js`, and the Wavedash and itch.io builds leave it out.
 
+## Achievements
+
+The Wheatsheaf has seventeen achievements (two of them secret) and five stats (evenings opened,
+guests served, guests sent away happy, silver taken from guests, best reputation), kept by
+[openachievements](https://ingmmo.com/openachievements/): saved in the browser
+(`openachievements:the-wheatsheaf` in `localStorage`), reported to Wavedash on Wavedash, and, if
+the player opts in from the list, pinned as badges on [Badge Collector](https://badgecollector.org)
+(client `the-wheatsheaf`). The list opens from the menu (☰ › Achievements) or with <kbd>L</kbd>.
+The other two rulesets have none yet.
+
+Achievements belong to a ruleset: its look's `achievements` line names an openachievements
+manifest (`games/village-inn/achievements.json`, with its icons in `achievements/`) and the
+triggers that say when each happens in terms of the engine's events and snapshot
+(`triggers.json`), so another ruleset gets achievements with those two files and no code.
+[Rulesets](docs/RULES.md#achievements) describes the triggers; `web/js/achievements.js` reads them,
+and the library is vendored in `web/vendor/openachievements/` (its `tools/build-web.sh`, then
+`dist/`). To add one: add it to the manifest (a stat and a threshold, or a trigger), check it with
+`cargo test` and `openachievements check games/village-inn/achievements.json`, import the list in
+the Wavedash Developer Portal (`openachievements wavedash games/village-inn/achievements.json`
+writes the import JSON), and give it its badge on Badge Collector (`openachievements
+badgecollector games/village-inn/achievements.json --client the-wheatsheaf --name "The
+Wheatsheaf" --origin … -o <badgecollector checkout>`, then a pull request there).
+
 ## How a ruleset works
 
 * Every dug **cell is a GlassBox place**; neighbouring cells are joined. Layers (maps) such as
@@ -106,6 +129,8 @@ sends a command.
 | `site/`, `docs/` | The documentation site: the overview page, and the pages rendered from `docs/*.md` |
 | `web/js/app.js`, `web/sw.js` | Installing as an app: one manifest per ruleset (`web/manifest-<id>.webmanifest`, `web/icons/<id>/`), and offline play |
 | `tools/site.sh` | Builds `_site/` for GitHub Pages: the documentation at the root, the game in `play/` |
+| `web/js/achievements.js`, `web/vendor/openachievements/` | A ruleset's achievements (its `achievements.json` and `triggers.json`), through openachievements |
+| `wavedash/village-inn/store/` | The Wheatsheaf's store art: covers and screenshots (not part of any build) |
 
 Still to come: staff to hire for the night, and more rulesets.
 
@@ -118,6 +143,8 @@ Still to come: staff to hire for the night, and more rulesets.
   Survival and Prototype kits and KayKit's Medieval Hexagon Pack, made into self-contained GLB
   files; all CC0 (licences in `web/models/*/`).
 - [three.js](https://threejs.org) r160, MIT (`web/vendor/three-LICENSE.txt`).
+- [openachievements](https://github.com/sirmmo/openachievements), MIT or Apache-2.0
+  (`web/vendor/openachievements/LICENSE-MIT.txt`).
 - Rules in [GlassBox](https://crates.io/crates/glassbox); the incremental layer runs on
   [OpenIdle](https://github.com/sirmmo/openidle).
 - Fonts: Cinzel and Fredoka from Google Fonts (OFL).
@@ -145,6 +172,12 @@ Each ruleset is its own game on [Wavedash](https://wavedash.com)
    would push. On GitHub: Actions › Wavedash › Run workflow, with the secret `WAVEDASH_TOKEN`.
 4. **Publish it**: `wavedash publish <BUILD_ID>` (the id `build push` printed), or in the Developer
    Portal.
+
+The Wheatsheaf also has achievements and stats on Wavedash: import them once in the Developer
+Portal (Achievements › Add achievement › Import JSON, from `openachievements wavedash
+games/village-inn/achievements.json`) and upload their icons (`openachievements wavedash-icons
+games/village-inn/achievements.json -c wavedash/village-inn/wavedash.toml`). Its cover art,
+screenshots and the notes on its preview video are in `wavedash/village-inn/store/`.
 
 On Wavedash the game stays behind Wavedash's loading screen until it calls `Wavedash.init()`:
 `web/js/main.js` does it through `web/js/wavedash.js` once the inn is drawn (the loading bar also

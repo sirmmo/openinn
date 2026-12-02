@@ -18,6 +18,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
 <script src="js/wavedash.js"></script>
+<!-- Achievements, for a ruleset that has them (js/achievements.js starts it): loaded before the
+     game's scripts, so that on Wavedash it sees the game's Wavedash.init(). -->
+<script src="vendor/openachievements/openachievements.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -102,6 +105,7 @@
     <button id="mExport">Export to Dwellings (JSON)</button>
     <button id="mLink">Copy a link to this inn's seed</button>
     <button id="mSave">Download the save</button>
+    <button id="mAch" hidden>Achievements<small>What you have done at this inn (L)</small></button>
     <button id="mInstall" hidden>Install the app<small>Home-screen icon, full screen, plays offline</small></button>
     <p id="mInstallHint" class="hint" hidden>To install: tap <b>Share</b>, then <b>Add to Home Screen</b>.</p>
   </div>

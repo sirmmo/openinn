@@ -1268,4 +1268,5 @@ look village
     idlename Market
     help help.html
     style style.css
+    achievements achievements.json triggers.json   # openachievements' manifest, and when each happens
 end

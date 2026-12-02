@@ -22,3 +22,21 @@ i.guest { background: #5f8a3a; }
 .need .bar i { background: #7fae4e; }
 #log li { background: rgba(251, 247, 234, 0.92); }
 #log li.phase { background: #4a5f2e; }
+/* The achievements (openachievements' list and toasts), on the inn's paper and oak. */
+.oa-toast, .oa-panel { background: var(--paper); color: var(--ink); border: 2px solid var(--ink); box-shadow: 0 6px 24px rgba(47, 42, 30, 0.35); }
+.oa-toast { font-family: Fredoka, system-ui, sans-serif; }
+.oa-panel { font-family: Fredoka, system-ui, sans-serif; }
+.oa-head h2 { font-family: 'IM Fell English SC', Georgia, serif; font-weight: 400; font-size: 24px; color: #4a5f2e; }
+.oa-close, .oa-count, .oa-desc { color: var(--muted); }
+.oa-kicker { color: #8a5a12; font-weight: 600; }
+.oa-title { font-weight: 600; }
+.oa-item { border-top-color: var(--paper2); }
+.oa-item.oa-locked .oa-title { color: var(--muted); }
+.oa-toast img, .oa-item img, .oa-badge { border-radius: 10px; }
+.oa-bar { background: var(--paper2); }
+.oa-bar i, .oa-badge { background: var(--gold); }
+.oa-bc { background: var(--paper2); border-color: #d8cca8; }
+.oa-bc input { background: #fff; border-color: #c9bb93; }
+.oa-bc button { background: #4a5f2e; color: var(--paper); }
+.oa-bc a { color: var(--accent); }
+.oa-toasts.oa-left { bottom: 58px; } /* above the layer buttons */

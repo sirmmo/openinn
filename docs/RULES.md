@@ -233,11 +233,69 @@ look station
     doorname Hatch
     help help.html             # the help window's text: an HTML file in the ruleset's folder
     style style.css            # a stylesheet for the page, in the ruleset's folder
+    achievements achievements.json triggers.json   # achievements: see below
 end
 ```
 
 The words for money and reputation in the interface are the names of their resources
 (`money Credits`: "3 credits").
+
+## Achievements
+
+A ruleset can have achievements and stats, kept and reported by
+[openachievements](https://ingmmo.com/openachievements/) (saved in the browser, and sent to
+Wavedash or Badge Collector where the manifest names them). The look's `achievements` line names
+two files in the ruleset's folder; without it, the page has no achievements for the ruleset.
+
+* `achievements.json`: openachievements' manifest, as its README describes: the stats, the
+  achievements (title, description, an icon relative to the manifest, a stat and a threshold or
+  none, `secret`) and the platforms. The Wheatsheaf's (`games/village-inn/`) has its icons in
+  `achievements/`.
+* `triggers.json`: when each happens, in terms of what the engine already says (its events and
+  its snapshot), so a ruleset needs no code for its achievements:
+
+```json
+{
+  "stats": {
+    "nights_opened": { "on": "phase", "where": { "phase": "night" } },
+    "silver_earned": { "on": "serve", "add": "price" },
+    "guests_served": { "delta": "stats.served" },
+    "best_reputation": { "best": "global.Reputation" }
+  },
+  "achievements": {
+    "ROYAL_SNUB": { "on": "leave", "where": { "kind": "messenger", "why": "shown the door" } },
+    "FULL_HOUSE": { "when": { "guests": ">= 14" } },
+    "MUCKED_OUT": { "night": { "max.Muck.stables": "< 2" }, "tonight": { "served.stabling": ">= 3" } }
+  }
+}
+```
+
+A stat adds 1 for every event `on` that matches `where` (or the event's field named by `add`),
+adds what a fact gained (`delta`; a fact that falls back, as at a new season, counts again from
+0), or keeps a fact's highest value (`best`). An achievement unlocks on a matching event (`on`,
+`where`, and `when` if given), the moment the facts in `when` hold, or at closing time after an
+evening all through which `night` held and whose tallies pass `tonight`. One with a `stat` and a
+`threshold` in the manifest needs no trigger. A test is a value (equal, or for a list, in it) or
+`"<op> <value>"` with `>=`, `>`, `<=`, `<`, `==` or `!=`.
+
+* Events: the engine's (`phase`, `arrive`, `serve`, `leave`, `over`, `idle`, `away`,
+  `restart`, see [Engine](ENGINE.md#events)), with their fields; a `serve` also has the guest's
+  `kind` and the `combos` that hold at the unit, and an `idle` event has the market's `kind`
+  (`milestone`, `upgrade`, `prestige`, `unlock`) and `id`.
+* Facts, from the snapshot: `guests` (inside now), `day`, `run`, `open` (1 while the door is
+  open), `global.<resource>`, `stats.<arrived|served|happy|angry|earned>`, `units.<unit>` and
+  `cells.<room>` (how many), `combos` (how many different combos hold) and `combos.<combo>` (at
+  how many units), `max.<layer>` and `max.<layer>.<room>` (the highest value on any cell, or on
+  the room's), `idle.<id>` (a resource's amount, how many of a generator, 1 for an upgrade bought
+  or a milestone reached, a prestige's count) and `idle.milestones` (how many reached).
+* Tallies of the evening, in `tonight`: `served`, `served.<service>`, `arrived`,
+  `arrived.<guest>`, `happy`, `angry`, `kinds` (how many kinds of guest were served).
+
+Only what the player does counts: a save replayed when the page loads, or a new inn, is looked at
+but not counted, so nothing is counted twice. `cargo test` checks that every name a trigger uses
+is one the ruleset has, that every achievement has a way to unlock and that its icon is there
+(`crates/openinn/tests/achievements.rs`); `openachievements check achievements.json` checks the
+manifest, and `openachievements wavedash achievements.json` writes Wavedash's import.
 
 ## idle: the incremental layer
 

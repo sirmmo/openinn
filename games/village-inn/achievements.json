@@ -1,0 +1,50 @@
+{
+  "game": "the-wheatsheaf",
+  "stats": [
+    { "id": "nights_opened", "name": "Evenings opened" },
+    { "id": "guests_served", "name": "Guests served" },
+    { "id": "happy_guests", "name": "Guests sent away happy" },
+    { "id": "silver_earned", "name": "Silver taken from guests" },
+    { "id": "best_reputation", "name": "Best reputation", "kind": "best" }
+  ],
+  "achievements": [
+    { "id": "FIRST_NIGHT", "title": "Doors Open", "description": "Open the door for your first evening.",
+      "icon": "achievements/first-night.png", "stat": "nights_opened", "threshold": 1 },
+    { "id": "FIRST_SEASON", "title": "Harvest Home", "description": "Keep the Wheatsheaf through a whole season of seven evenings.",
+      "icon": "achievements/first-season.png" },
+    { "id": "FULL_HOUSE", "title": "Full House", "description": "Have fourteen guests under your roof at once.",
+      "icon": "achievements/full-house.png" },
+    { "id": "MUCKED_OUT", "title": "Mucked Out", "description": "See to three horses in one evening while the stables stay sweet: their muck never reaches 2.",
+      "icon": "achievements/mucked-out.png" },
+    { "id": "ROYAL_MESSENGER", "title": "Good Report at Court", "description": "Send a royal messenger on his way happy.",
+      "icon": "achievements/royal-messenger.png" },
+    { "id": "PILGRIM", "title": "A Pilgrim's Prayer", "description": "Give a pilgrim a prayer at the prayer corner.",
+      "icon": "achievements/pilgrim.png" },
+    { "id": "SCHOLAR", "title": "Quiet, Please", "description": "Give a scholar from the Academy a quiet read at a reading desk.",
+      "icon": "achievements/scholar.png" },
+    { "id": "BEST_ALE", "title": "Best Ale", "description": "Pour a mug of best ale, brewed in your own brewhouse.",
+      "icon": "achievements/best-ale.png" },
+    { "id": "MAYPOLE", "title": "Raise the Maypole", "description": "Raise a maypole in the yard.",
+      "icon": "achievements/maypole.png" },
+    { "id": "DANCING", "title": "Dancing on the Green", "description": "Have a song sung at a minstrels' stage beside the maypole.",
+      "icon": "achievements/dancing.png" },
+    { "id": "WELL_FURNISHED", "title": "Everything in Its Place", "description": "Have eight different combos hold at once.",
+      "icon": "achievements/well-furnished.png" },
+    { "id": "MARKET_MILESTONE", "title": "Talk of the Market", "description": "Reach a milestone at the market.",
+      "icon": "achievements/market-milestone.png" },
+    { "id": "ALL_MILESTONES", "title": "Every Star at the Market", "description": "Reach all seven of the market's milestones.",
+      "icon": "achievements/all-milestones.png" },
+    { "id": "PASS_ON", "title": "To My Heir", "description": "Pass the inn on, for legacy.",
+      "icon": "achievements/pass-on.png" },
+    { "id": "WARRANT", "title": "By Royal Warrant", "description": "Give up your legacy for a royal warrant as purveyor to the court.",
+      "icon": "achievements/warrant.png" },
+    { "id": "ROYAL_SNUB", "title": "Not Today, Sire", "description": "Show a royal messenger the door.",
+      "icon": "achievements/royal-snub.png", "secret": true },
+    { "id": "MUCK_INDOORS", "title": "Something in the Air", "description": "Let the stables' muck into the common room while the door is open.",
+      "icon": "achievements/muck-indoors.png", "secret": true }
+  ],
+  "platforms": {
+    "wavedash": { "game_id": "j977qq73j9890y1mg8kv6ypkks8jzzzt" },
+    "badgecollector": { "client": "the-wheatsheaf" }
+  }
+}

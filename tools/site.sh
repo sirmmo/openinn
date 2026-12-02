@@ -1,9 +1,9 @@
 #!/bin/sh
 # Builds the site into _site/: the documentation at the root (site/ and docs/*.md, rendered by
 # tools/md.py), and the game in play/: the page (web/), the engine as WebAssembly, and every
-# ruleset in games/ with a files.json listing its files. The page installs as an app, one per ruleset
-# (manifest-<id>.webmanifest); the Pages workflow stamps the service worker (play/sw.js) with the
-# commit id.
+# ruleset in games/ with a files.json listing its files, and its achievements if it has any. The
+# page installs as an app, one per ruleset (manifest-<id>.webmanifest); the Pages workflow stamps
+# the service worker (play/sw.js) with the commit id.
 #   sh tools/site.sh            (then: python3 -m http.server -d _site 8000)
 set -e
 cd "$(dirname "$0")/.."
@@ -19,6 +19,10 @@ for g in games/*/; do
   mkdir -p "_site/play/games/$id"
   cp "$g"*.inn "$g"*.gbx "$g"*.idle "$g"idle.toml "$g"params.toml "_site/play/games/$id/" 2>/dev/null || true
   cp "$g"*.html "$g"*.css "_site/play/games/$id/" 2>/dev/null || true   # help and theme
+  # Achievements, if the ruleset has them (its look's `achievements` line): the openachievements
+  # manifest, the triggers and the icons.
+  cp "$g"*.json "_site/play/games/$id/" 2>/dev/null || true
+  [ -d "$g"achievements ] && cp -r "$g"achievements "_site/play/games/$id/"
   (cd "_site/play/games/$id" && ls *.gbx *.inn *.idle idle.toml params.toml 2>/dev/null | sort | awk 'BEGIN{printf "["} {printf "%s\"%s\"", (NR>1?",":""), $0} END{print "]"}' > files.json)
 done
 

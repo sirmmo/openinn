@@ -4,6 +4,7 @@
 import { Engine, fetchRuleset } from './engine.js';
 import { View, cellCenter } from './view.js';
 import { format, duration } from './numbers.js';
+import { startAchievements } from './achievements.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -15,6 +16,7 @@ const SAVE_KEY = MODE === 'endless' ? `openinn:${GAME}:endless` : `openinn:${GAM
 const TICK_MS = 250; // a tick at normal speed
 
 let engine, files, catalog, view, state;
+let achievements = null; // the ruleset's achievements (js/achievements.js), if it has any
 let look = {}; // the ruleset's look block: words, help and style for the page
 let tool = null; // { kind: 'dig', room } | { kind: 'build', unit } | { kind: 'remove' } | { kind: 'turn' } | { kind: 'paint', room, finish }
 let unitRoom = ''; // the Furnish list shows units for this room ('' for all)
@@ -53,9 +55,12 @@ async function boot() {
   }
   catalog = res.catalog;
   $('loadsub').textContent = `${look.loading || 'Setting the tables'}…`;
+  // Achievements start before the game is shown: on Wavedash, openachievements reads the
+  // player's stats once WavedashHook.ready() has called Wavedash.init().
   await Promise.all([
     view.load(catalog, (k) => { $('loadbar').style.width = `${Math.round(k * 100)}%`; window.WavedashHook?.progress(k); }),
     dress(),
+    startAchievements(GAME, look, catalog).then((a) => { achievements = a; }, (e) => console.warn('achievements:', e)),
   ]);
   setupHud();
   apply(res, false);
@@ -64,7 +69,7 @@ async function boot() {
   $('hud').hidden = false;
   window.WavedashHook?.ready(); // on Wavedash: loaded, show the inn
   // For the console and for tests: window.openinn.send({ do: 'dig', x: 6, y: 1, room: 'hall' }).
-  window.openinn = { send, state: () => state, view, setSpeed, setLevel, catalog, engine, restart };
+  window.openinn = { send, state: () => state, view, setSpeed, setLevel, catalog, engine, restart, achievements };
   setLevel(0);
   if (catalog.idle) {
     setupLedger();
@@ -149,6 +154,8 @@ function apply(res, save) {
   const before = state;
   state = res.view;
   for (const e of res.events || []) logEvent(e);
+  // What the player did counts towards achievements; a replayed save or a new inn does not.
+  achievements?.observe(state, res.events, save);
   view.sync(state);
   render(before);
   if (save) {
@@ -337,6 +344,9 @@ function setupHud() {
     $('menu').hidden = true;
     download(JSON.stringify({ game: GAME, ...engine.save() }), `openinn-${GAME}-${engine.save().seed}.json`);
   };
+  // Achievements, for a ruleset that has them: the list over the game, from the menu or L.
+  $('mAch').hidden = !achievements;
+  $('mAch').onclick = () => { $('menu').hidden = true; achievements?.toggle(); };
   $('overNew').onclick = () => restart();
   $('overLook').onclick = () => { $('over').hidden = true; };
 
@@ -891,6 +901,7 @@ function setupInput() {
     if (e.key === 'PageUp' || e.key === '[') setLevel(view.level - 1);
     if (e.key === 'PageDown' || e.key === ']') setLevel(view.level + 1);
     if ((e.key === 'r' || e.key === 'R') && state.build) setTool(tool?.kind === 'turn' ? null : { kind: 'turn' }, $('turnTool'));
+    if ((e.key === 'l' || e.key === 'L') && achievements) achievements.toggle();
     if (e.key === 'q') view.turn(0.15);
     if (e.key === 'e') view.turn(-0.15);
   });
