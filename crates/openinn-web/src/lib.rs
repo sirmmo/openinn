@@ -17,7 +17,12 @@
 //!   `{catalog, view, events}`.
 //! * `apply` `{command}` (`{"do": "dig", "x": 1, "y": 2, "room": "taproom"}`, see
 //!   `openinn::Command`): answers `{view, events}`, or `{error}` and nothing changes.
-//! * `view`; `save` (answers `{seed, mode, commands}`).
+//! * `view`; `save` (answers `{seed, mode, commands}`); `fingerprint` (answers `{fingerprint}`, a
+//!   hash of the whole game, to compare two replays).
+//! * `preview` `{method, parts: [[ingredient, n], ...]}`: what a preparation would make, and why it
+//!   cannot be made now if it cannot (the workshop's blocks; answers `{preview}`).
+//! * `assess` `{guest, lot}`: how well a lot would answer a guest's ailment, and the harm it would
+//!   do them (answers `{efficacy, harm}`).
 //! * `export`: the building as a watabou Dwellings JSON document (answers `{dwellings}`).
 //! * `import` `{dwellings, mode?}`: a Dwellings document as a plan for a new game of the started
 //!   ruleset (answers `{plan, warnings}`: start a game with `commands: [plan]`).
@@ -111,6 +116,21 @@ pub fn handle(req: &Value) -> Result<Value, String> {
                     Ok(json!({ "view": game.snapshot(), "events": events }))
                 }
                 "view" => Ok(json!({ "view": game.snapshot() })),
+                "fingerprint" => Ok(json!({ "fingerprint": game.fingerprint() })),
+                // What a preparation would make, without making it (the workshop's blocks).
+                "preview" => {
+                    let parts: Vec<(String, f64)> = serde_json::from_value(req["parts"].clone())
+                        .map_err(|e| format!("parts: {e}"))?;
+                    let method = req["method"].as_str().ok_or("`method` is missing")?;
+                    Ok(json!({ "preview": game.preview(method, &parts)? }))
+                }
+                // How well a lot would answer a guest's ailment, and the harm it would do.
+                "assess" => {
+                    let guest = req["guest"].as_u64().ok_or("`guest` is missing")? as u32;
+                    let lot = req["lot"].as_u64().ok_or("`lot` is missing")? as u32;
+                    let (efficacy, harm) = game.assess(guest, lot)?;
+                    Ok(json!({ "efficacy": efficacy, "harm": harm }))
+                }
                 "save" => {
                     Ok(json!({ "seed": game.seed, "mode": game.mode, "commands": game.commands }))
                 }
@@ -177,5 +197,28 @@ mod tests {
         let save = handle(&json!({ "op": "save" })).unwrap();
         let b = handle(&json!({ "op": "start", "files": files(), "seed": save["seed"], "commands": save["commands"] })).unwrap();
         assert_eq!(b["view"], t["view"]);
+    }
+
+    #[test]
+    fn the_workshop_previews_and_fingerprints() {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../openinn/tests/workshop");
+        let files = json!([[
+            "stall.inn",
+            std::fs::read_to_string(dir.join("stall.inn")).unwrap()
+        ]]);
+        let a = handle(&json!({ "op": "start", "files": files, "seed": "w" })).unwrap();
+        assert_eq!(a["view"]["shop"]["season"], "summer");
+        handle(&json!({ "op": "apply", "command": { "do": "buy", "market": "fair", "item": "sage", "qty": 2 } })).unwrap();
+        let p = handle(&json!({ "op": "preview", "method": "preserve", "parts": [["sage", 2]] }))
+            .unwrap();
+        assert!(p["preview"]["problem"].as_str().unwrap().contains("Honey"));
+        let f1 = handle(&json!({ "op": "fingerprint" })).unwrap()["fingerprint"].clone();
+        let save = handle(&json!({ "op": "save" })).unwrap();
+        handle(&json!({ "op": "start", "files": files, "seed": save["seed"], "commands": save["commands"] })).unwrap();
+        assert_eq!(
+            handle(&json!({ "op": "fingerprint" })).unwrap()["fingerprint"],
+            f1
+        );
     }
 }

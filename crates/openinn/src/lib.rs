@@ -11,6 +11,7 @@
 //! leave a review; and phases (building by day, serving by night) that set global flags the
 //! rules can test.
 
+pub mod craft;
 pub mod dwellings;
 mod script;
 mod sim;
@@ -21,6 +22,7 @@ pub use script::{
     ServiceDef, UnitKind, HOST_KINDS,
 };
 pub use sim::{
-    CellView, Command, Event, Game, GuestView, Mode, PlanAt, PlanCell, PlanWall, Side, Snapshot,
+    efficacy, CellView, Command, Event, Fault, Game, GuestView, LotView, MarketView, Mode,
+    OfferView, PlanAt, PlanCell, PlanWall, Preview, ShopStats, ShopView, Side, SiteView, Snapshot,
     Stats, UnitView, WallView,
 };

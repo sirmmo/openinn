@@ -39,6 +39,19 @@ Commands are JSON objects tagged by `do`:
 | `{"do": "tick", "n": 1}` | timed phase | Runs the phase on for `n` ticks |
 | `{"do": "eject", "guest": 12}` | open phase | Shows a guest the door, without a review |
 
+The workshop's commands (rulesets with [workshop blocks](RULES.md#the-workshop)):
+
+| Command | When | What |
+| --- | --- | --- |
+| `{"do": "buy", "market": "venezia", "item": "cannella", "qty": 2}` | any time | Buys from a market's offer (the cheapest that has enough): a new lot |
+| `{"do": "supply", "market": "venezia", "item": "pepe", "qty": 20, "price": 3, "false": false}` | any time | Puts goods on a market's offer from outside (another game's trade); they stay until bought |
+| `{"do": "gather", "site": "colli", "helper": false}` | building phase | Goes gathering (the doors stay shut for the site's days), or sends a helper |
+| `{"do": "prepare", "method": "distillare", "parts": [["rosa", 4], ["vino", 2]], "recipe": "acqua_rosa"}` | any time | Prepares from stock (sound and old lots first), spending work time; `recipe` (optional) insists the parts make it |
+| `{"do": "dispense", "guest": 12, "lot": 7, "price": 3}` | open phase | Gives a guest with an ailment a dose from a lot (a remedy, or a simple as it is), at its price or at `price` |
+| `{"do": "assay", "lot": 7}` | any time | Tests a lot for false goods (work time) |
+| `{"do": "discard", "lot": 7}` | any time | Throws a lot away |
+| `{"do": "hire", "staff": "garzone"}`, `{"do": "dismiss", "staff": "garzone"}` | any time | Takes on or lets go of staff |
+
 ## Events
 
 `apply` answers with what happened, tagged by `type`:
@@ -53,6 +66,20 @@ Commands are JSON objects tagged by `do`:
 * `idle` `{event}`: something happened in the incremental layer (an OpenIdle event: `kind` is
   `unlock`, `milestone`, `upgrade` or `prestige`, with `id` and `label`).
 * `restart` `{run}`: the inn was sold; the building starts over.
+
+And the workshop's:
+
+* `season` `{season, year}`: a season of the calendar began.
+* `spoiled` `{lot, item}`: a lot went past its keeping. `harvest` `{items}`: garden beds yielded.
+* `bought` `{market, item, qty, cost, lot}`, `gathered` `{site, helper, items}`, `assayed`
+  `{lot, item, false}`, `staff` `{staff, count, why}` (`hired`, `dismissed`, `unpaid`).
+* `prepared` `{lot, name, recipe, doses, quality, toxic, potency}`.
+* `ceremony` `{inspection, recipe, ok, faults, fine, reputation}`: a public preparation, passed or
+  condemned.
+* `dispense` `{guest, lot, name, efficacy, price, harm, died, cured, prescribed}`; the guest then
+  leaves (`why`: `cured`, `not helped`, `harmed`, `died`).
+* `inspection` `{inspection, why, faults: [{lot, item, fault, fine}], fine, reputation}` (`why`:
+  `visit`, `harm`, `death`; `fault`: `false`, `spoiled`, `unlocked`).
 
 ## Snapshot
 
@@ -72,6 +99,20 @@ Commands are JSON objects tagged by `do`:
   upgrades, actions, milestones, prestiges), with its `offline_max`; `prices`: each service's
   price now (before combos); `locked`: units, rooms and combos not unlocked yet; `run`: how many times the inn was sold;
 * `stats`: `{arrived, served, happy, angry, earned}` for the season.
+* `shop` (rulesets with workshop blocks only): `year`, `season`, `season_name`, `season_day`,
+  `season_days`, `time` (work time left today), `lots` (each `{id, kind, item, name, qty, age,
+  keeps, spoiled, from, day, false_known, poison, recipe, technique, quality, virtues, toxic,
+  potency, price, approved, parts}`: `false_known` is null until the lot is assayed), `markets`
+  (`{id, open, offers: [{ingredient, qty, price, supplied}]}`), `sites` (`{id, open, finds,
+  helper}`), `poisons` and `locks` (poison lots, and how many the cupboards lock), `staff`,
+  `errands`, `stats` (`prepared, doses, dispensed, cured, harmed, died, fines, inspections, clean,
+  ceremonies, gathered, bought, spent, turned_away, by_the_book`) and `value` (the stock at its
+  prices). Guests with an ailment also have `ailment`, `asks` (a prescribed recipe), `waiting` and
+  `patience`.
+
+The catalog's `craft` lists the workshop's blocks (calendar, axes, virtues, ingredients with
+their `refs`, techniques, recipes with their sources, ailments, markets, sites, staff,
+inspections, the workshop, and the units that grow or lock).
 
 The ruleset's own `catalog()` lists the inn, phases, layers, rooms (with their finishes), units (with the
 services they offer), needs, services, guests and combos, with their names, texts, costs and
@@ -99,6 +140,9 @@ const answer = JSON.parse(new TextDecoder().decode(
 | `{"op": "apply", "command": {...}}` | `{view, events}`, or `{error}` and nothing changes |
 | `{"op": "view"}` | `{view}` |
 | `{"op": "save"}` | `{seed, mode, commands}` |
+| `{"op": "fingerprint"}` | `{fingerprint}`: a hash of the whole game (its view, the dice and what the view hides), to check that two replays agree |
+| `{"op": "preview", "method": "...", "parts": [[ingredient, n], ...]}` | `{preview: {name, recipe, quality, virtues, toxic, potency, doses, price, time, problem}}`: what a preparation would make, and why it cannot be made now (`problem`) |
+| `{"op": "assess", "guest": 12, "lot": 7}` | `{efficacy, harm}`: how well a lot would answer a guest's ailment, and the harm it would do (for bots and tests; a game need not show it) |
 | `{"op": "export"}` | `{dwellings}`: the building in the Dwellings JSON format |
 | `{"op": "import", "dwellings": {...}, "mode": "endless"}` | `{plan, warnings}`: start a game with `commands: [plan]` |
 

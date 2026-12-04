@@ -1,0 +1,313 @@
+# A test workshop: a herbalist's stall, small enough to check every rule of the workshop's blocks
+# by hand. Two seasons of three days, a counter, a mortar, a still, a locked cupboard and a bed of
+# sage.
+
+calendar village
+    year 1600
+    days 3
+    season summer Summer
+    season winter Winter
+end
+
+axis heat
+    name Heat
+    poles Cold Hot
+    range 4
+end
+
+axis dry
+    name Dryness
+    poles Moist Dry
+    range 4
+end
+
+virtue soothe
+    name Soothing
+end
+
+virtue purge
+    name Purging
+end
+
+ingredient sage
+    name Sage
+    kind herb
+    quality heat 2
+    quality dry 2
+    virtue soothe 1
+    keeps 4
+    price 1
+    ref Wikidata www.wikidata.org/wiki/Q1111359
+end
+
+ingredient mallow
+    name Mallow
+    kind herb
+    quality heat -1
+    quality dry -2
+    virtue soothe 2
+    keeps 3
+    price 1
+end
+
+ingredient honey
+    name Honey
+    kind base
+    quality heat 2
+    quality dry 2
+    price 2
+end
+
+ingredient senna
+    name Senna
+    kind leaf
+    quality heat 1
+    quality dry 1
+    virtue purge 3
+    price 4
+end
+
+ingredient henbane
+    name Henbane
+    kind herb
+    quality heat -3
+    quality dry -2
+    virtue soothe 3
+    toxic 3
+    poison
+    price 2
+end
+
+ingredient rose
+    name Rose
+    kind flower
+    quality heat -1
+    quality dry 1
+    virtue soothe 1
+    price 2
+end
+
+room shop
+    name Shop
+end
+
+room yard
+    name Yard
+end
+
+unit counter
+    name Counter
+    in shop
+end
+
+unit mortar
+    name Mortar
+    in shop
+    cost 10
+end
+
+unit still
+    name Still
+    in shop
+    cost 40
+end
+
+unit cupboard
+    name Locked cupboard
+    in shop
+    cost 5
+    locks 1
+end
+
+unit sagebed
+    name Bed of sage
+    in yard
+    cost 5
+    grows sage 1 season summer
+end
+
+technique grind
+    name Grind
+    at mortar 1
+    time 1
+    form powder
+    keeps 10
+end
+
+technique distil
+    name Distil
+    at still 1.2
+    time 3
+    strength 1.1
+    shift dry 1
+    yield 0.5
+    form water
+end
+
+technique preserve
+    name Preserve in honey
+    time 2
+    needs honey 0.5
+    keeps 30
+    form electuary
+end
+
+inspection guild
+    name The guild's visit
+    every 4
+    first 2
+    fine false 10
+    fine spoiled 3
+    fine unlocked 7
+    praise 1
+    shame 1
+end
+
+recipe dust
+    name Sage dust
+    method grind
+    part sage 2
+    part rose 1
+    for chill
+    source A test book, 1600, p. 1
+end
+
+recipe lenitive
+    name Lenitive electuary
+    method preserve
+    part honey 1
+    part senna 1
+    bonus 1.2
+    price 9
+    for gripes
+    source A test book, 1600, p. 2
+end
+
+recipe public_water
+    name Public water
+    method distil
+    part mallow 1
+    part rose 1
+    public guild 1
+    invented
+end
+
+ailment chill
+    name A chill
+    quality heat -2
+    quality dry -2
+    wants soothe 1
+    season winter 3
+    season summer 1
+end
+
+ailment gripes
+    name Gripes
+    quality heat 1
+    quality dry 1
+    wants purge 2
+    weight 1
+end
+
+guest villager
+    name Villager
+    purse 20 30
+    stay 100 100
+    patience 30
+    tolerance 1
+    ailment chill 1
+    ailment gripes 1
+    prescription 0.5
+end
+
+guest child
+    name Child
+    weight 0.5
+    purse 5 10
+    stay 100 100
+    patience 20
+    tolerance 0.4
+    ailment chill 1
+end
+
+guest lord
+    name The lord
+    weight 0.2
+    once
+    purse 100 100
+    stay 100 100
+    patience 40
+    ailment gripes 1
+end
+
+market fair
+    name The fair
+    sells sage 10
+    sells senna 5 4
+    sells henbane 3 2 season winter
+    sells honey 10 2
+    sells rose 6
+    vary 0.1
+    false 0.3
+end
+
+market town
+    name The town's grocer
+    sells honey 5 2
+    restock 2
+end
+
+site meadow
+    name The meadow
+    find mallow 2 4 season summer
+    find rose 1 2 summer
+    find sage 1 1
+    helper Helpers 0.5
+end
+
+staff boy
+    name Shop boy
+    global Helpers
+    cost 5
+    wage 1
+    max 2
+    time 2
+end
+
+workshop stall
+    time Hours 6
+    assay 1
+    markup 2
+    harm 2
+    death 10
+    lethal 2
+    inquiry guild
+end
+
+inn stall
+    name The Herbalist's Stall
+    grid 4 2
+    entrance 0 0 shop
+    money Coins
+    reputation Repute 2
+    start Coins 100
+    nights 6
+    guests 3
+end
+
+phase morning
+    name Morning
+    build
+end
+
+phase open
+    name The stall is open
+    length 20
+    open
+    night
+    arrive 0.3
+end
+
+look stall
+    help none
+end

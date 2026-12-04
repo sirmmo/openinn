@@ -120,6 +120,7 @@ sends a command.
 | `crates/openinn/src/script.rs` | OpenInn's blocks, compiled next to GlassBox's |
 | `crates/openinn/src/sim.rs` | The game: cells and levels, walls, units, guests, phases, commands, snapshots |
 | `crates/openinn/src/dwellings.rs` | Export to and import from watabou's Dwellings JSON |
+| `crates/openinn/src/craft.rs`, `src/workshop.rs` | The workshop's blocks, and the workshop at work: stock, markets, gathering, preparing, dispensing, staff, inspections |
 | `crates/openinn/tests/` | Tests and the bot innkeeper they share with the example; `dwellings/` holds two houses exported from the Dwellings app |
 | `games/dungeon-inn/` | The Gilded Mimic: `inn.inn` (declarations, look, the `idle` bridge), `economy.gbx` (GlassBox rules), `idle.toml` + `params.toml` + `ledger.idle` (the ledger, in OpenIdle), `help.html`, `bot.plan` (the test bot's build order) |
 | `games/slow-orbit/` | The Slow Orbit, the same way, plus `style.css` |
@@ -131,6 +132,21 @@ sends a command.
 | `tools/site.sh` | Builds `_site/` for GitHub Pages: the documentation at the root, the game in `play/` |
 | `web/js/achievements.js`, `web/vendor/openachievements/` | A ruleset's achievements (its `achievements.json` and `triggers.json`), through openachievements |
 | `wavedash/village-inn/store/` | The Wheatsheaf's store art: covers and screenshots (not part of any build) |
+
+## The workshop
+
+An inn can also **make things**. The workshop's blocks (`calendar`, `axis`, `virtue`,
+`ingredient`, `technique`, `recipe`, `ailment`, `market`, `site`, `staff`, `inspection`,
+`workshop`) add seasons and years, a stock of ingredients in lots that age, spoil and may be
+false, markets (whose supply another game can feed with the `supply` command), gathering trips by
+season, garden beds, techniques that need equipment, recipes matched by their parts and
+proportions (each with its source), guests who come in with an ailment and are given a remedy
+judged by its qualities against their distemper, toxicity and its consequences, staff, and
+inspectors who fine false, spoiled and unlocked goods and oversee public preparations. A ruleset
+without them plays exactly as before. They are described in
+[Rulesets](docs/RULES.md#the-workshop); `crates/openinn/tests/workshop/` is a small example, and
+[Spezieria](https://ingmmo.com/spezieria/) (a Bolognese apothecary of 1570,
+[sirmmo/spezieria](https://github.com/sirmmo/spezieria)) the full one.
 
 Still to come: staff to hire for the night, and more rulesets.
 

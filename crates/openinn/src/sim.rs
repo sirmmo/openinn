@@ -13,6 +13,12 @@ use openidle::{Num, World};
 
 use crate::script::{FeedEvent, Lockable, Ruleset, Test};
 
+#[path = "workshop.rs"]
+mod workshop;
+pub use workshop::{
+    efficacy, Fault, LotView, MarketView, OfferView, Preview, ShopStats, ShopView, SiteView,
+};
+
 /// How a game runs: a season of the ruleset's nights, or on and on with more room to grow.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -131,7 +137,9 @@ pub enum Command {
         finish: String,
     },
     /// Give the inn a name of the player's own.
-    Rename { name: String },
+    Rename {
+        name: String,
+    },
     /// Take a unit away; half its cost comes back.
     Remove {
         x: usize,
@@ -159,13 +167,19 @@ pub enum Command {
     },
     /// A command for the inn's incremental layer (its OpenIdle game): buy a generator or an
     /// upgrade, use an action, take a prestige (`{"cmd": "buy", "id": "Peddler"}`).
-    Idle { cmd: openidle::Command },
+    Idle {
+        cmd: openidle::Command,
+    },
     /// Time passing outside the night (the day, a pause, time away): the incremental layer runs
     /// on, the inn does not. In milliseconds, so that waits add up exactly.
-    Wait { ms: u64 },
+    Wait {
+        ms: u64,
+    },
     /// Time the player was away: a wait, but the inn's money it brings is capped by the bridge's
     /// `away` expression (what the ledger has bought), as it stands when the player comes back.
-    Away { ms: u64 },
+    Away {
+        ms: u64,
+    },
     /// A whole building at once, free: only as a game's first command (an imported plan).
     Plan {
         cells: Vec<PlanCell>,
@@ -177,9 +191,66 @@ pub enum Command {
     /// End a phase that waits for the player.
     Next,
     /// Run a timed phase on for some ticks.
-    Tick { n: u32 },
+    Tick {
+        n: u32,
+    },
     /// Show a guest the door, without a review.
-    Eject { guest: u32 },
+    Eject {
+        guest: u32,
+    },
+    /// Buy an ingredient at a market (the workshop's blocks).
+    Buy {
+        market: String,
+        item: String,
+        qty: f64,
+    },
+    /// Goods brought to a market from outside (another game's trade): they stay on offer until
+    /// bought. `false`: the batch is adulterated.
+    Supply {
+        market: String,
+        item: String,
+        qty: f64,
+        price: f64,
+        #[serde(default, rename = "false")]
+        adulterated: bool,
+    },
+    /// Go gathering at a site (the doors stay shut for the trip's days), or send a helper.
+    Gather {
+        site: String,
+        #[serde(default)]
+        helper: bool,
+    },
+    /// Prepare a remedy: parts of ingredients from stock, by a technique. With `recipe`, the
+    /// parts must make that recipe.
+    Prepare {
+        method: String,
+        parts: Vec<(String, f64)>,
+        #[serde(default)]
+        recipe: Option<String>,
+    },
+    /// Give a guest a dose from a lot (a prepared remedy, or a simple as it is), at its price or
+    /// at `price`.
+    Dispense {
+        guest: u32,
+        lot: u32,
+        #[serde(default)]
+        price: Option<f64>,
+    },
+    /// Throw a lot away.
+    Discard {
+        lot: u32,
+    },
+    /// Test a lot for false goods (it takes work time).
+    Assay {
+        lot: u32,
+    },
+    /// Take on, or let go, one of a kind of staff.
+    Hire {
+        staff: String,
+    },
+    Dismiss {
+        staff: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -228,6 +299,83 @@ pub enum Event {
     Restart {
         run: u32,
     },
+    /// A season of the calendar began.
+    Season {
+        season: String,
+        year: i32,
+    },
+    /// A lot went past its keeping.
+    Spoiled {
+        lot: u32,
+        item: String,
+    },
+    /// Garden beds yielded, this morning.
+    Harvest {
+        items: Vec<(String, f64)>,
+    },
+    /// Staff hired, dismissed, or gone for want of wages (`why`); `count` now.
+    Staff {
+        staff: String,
+        count: f64,
+        why: String,
+    },
+    Bought {
+        market: String,
+        item: String,
+        qty: f64,
+        cost: f64,
+        lot: u32,
+    },
+    Gathered {
+        site: String,
+        helper: bool,
+        items: Vec<(String, f64)>,
+    },
+    Assayed {
+        lot: u32,
+        item: String,
+        #[serde(rename = "false")]
+        adulterated: bool,
+    },
+    Prepared {
+        lot: u32,
+        name: String,
+        recipe: Option<String>,
+        doses: f64,
+        quality: Vec<f64>,
+        toxic: f64,
+        potency: f64,
+    },
+    /// A public preparation before the inspectors: passed (`ok`) or condemned.
+    Ceremony {
+        inspection: String,
+        recipe: String,
+        ok: bool,
+        faults: Vec<Fault>,
+        fine: f64,
+        reputation: f64,
+    },
+    /// A guest was given a remedy: how well it answered their ailment (0..1), the harm it did.
+    Dispense {
+        guest: u32,
+        lot: u32,
+        name: String,
+        efficacy: f64,
+        price: f64,
+        harm: f64,
+        died: bool,
+        cured: bool,
+        /// Whether it was what their physician prescribed (null: no prescription).
+        prescribed: Option<bool>,
+    },
+    /// Inspectors called (`why`: `visit`, `harm`, `death`), found these faults, fined and judged.
+    Inspection {
+        inspection: String,
+        why: String,
+        faults: Vec<Fault>,
+        fine: f64,
+        reputation: f64,
+    },
 }
 
 /// The incremental layer, running: its OpenIdle world, with the inn as its one player.
@@ -271,6 +419,9 @@ struct Guest {
     waiting: u32,
     /// Being served: (unit, ticks left, service).
     busy: Option<(usize, u32, usize)>,
+    /// The ailment they came in with, and the recipe their physician prescribed.
+    ailment: Option<usize>,
+    asks: Option<usize>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -329,6 +480,8 @@ pub struct Game {
     fx: Effects,
     /// How many times the inn has been sold and started over.
     pub runs: u32,
+    /// The workshop: stock, markets, staff (empty without workshop blocks).
+    shop: workshop::Shop,
 }
 
 const NONE: usize = usize::MAX;
@@ -411,7 +564,9 @@ impl Game {
                 locked: Vec::new(),
             },
             runs: 0,
+            shop: workshop::Shop::default(),
         };
+        g.shop_init();
         let start = g.rs.inn.start.clone();
         for (r, v) in start {
             g.gb.accounts[0][r] = v;
@@ -819,6 +974,7 @@ impl Game {
         match *t {
             Test::Map(m, cmp, v) => cmp.test(self.gb.maps[m][self.place[cell]], v),
             Test::Global(r, cmp, v) => cmp.test(self.global(r), v),
+            Test::Season(ref list) => self.test_season(list),
         }
     }
 
@@ -963,7 +1119,7 @@ impl Game {
                         .collect();
                     return Err(format!("a {} belongs in: {}", kind.name, names.join(", ")));
                 }
-                if self.locked(Lockable::Unit(k)) {
+                if self.locked(Lockable::Unit(k)) || !self.all_hold(&kind.when) {
                     return Err(format!("the {} is not unlocked yet", kind.name));
                 }
                 if kind.stairs && self.next_level(cell).is_none() {
@@ -1124,8 +1280,30 @@ impl Game {
                     .iter()
                     .position(|g| g.id == *guest)
                     .ok_or("there is no such guest")?;
+                if self.guests[i].ailment.is_some() {
+                    self.shop.stats.turned_away += 1;
+                }
                 self.leave(i, "shown the door", false);
             }
+            Command::Buy { market, item, qty } => self.cmd_buy(market, item, *qty)?,
+            Command::Supply {
+                market,
+                item,
+                qty,
+                price,
+                adulterated,
+            } => self.cmd_supply(market, item, *qty, *price, *adulterated)?,
+            Command::Gather { site, helper } => self.cmd_gather(site, *helper)?,
+            Command::Prepare {
+                method,
+                parts,
+                recipe,
+            } => self.cmd_prepare(method, parts, recipe.as_deref())?,
+            Command::Dispense { guest, lot, price } => self.cmd_dispense(*guest, *lot, *price)?,
+            Command::Discard { lot } => self.cmd_discard(*lot)?,
+            Command::Assay { lot } => self.cmd_assay(*lot)?,
+            Command::Hire { staff } => self.cmd_hire(staff, true)?,
+            Command::Dismiss { staff } => self.cmd_hire(staff, false)?,
         }
         // Waits in a row are one wait (they add up exactly).
         match (&c, self.commands.last_mut()) {
@@ -1147,6 +1325,9 @@ impl Game {
             phase: ph.id.clone(),
             day: self.day,
         });
+        if self.phase == 0 {
+            self.morning();
+        }
     }
 
     fn next_phase(&mut self) {
@@ -1233,6 +1414,7 @@ impl Game {
                     .when
                     .iter()
                     .all(|t| self.test(t, entrance))
+                    && (!self.shop_active() || self.may_come(k))
             })
             .collect();
         let total: f64 = ok.iter().map(|&k| self.rs.guests[k].weight).sum();
@@ -1259,7 +1441,7 @@ impl Game {
             .round() as u32;
         let id = self.next_guest;
         self.next_guest += 1;
-        self.guests.push(Guest {
+        let mut guest = Guest {
             id,
             kind,
             cell: entrance,
@@ -1270,7 +1452,13 @@ impl Game {
             stay,
             waiting: 0,
             busy: None,
-        });
+            ailment: None,
+            asks: None,
+        };
+        if self.shop_active() {
+            self.on_arrival(&mut guest);
+        }
+        self.guests.push(guest);
         self.stats.arrived += 1;
         self.feed(FeedEvent::Arrived, 1.0);
         self.events.push(Event::Arrive {
@@ -1374,6 +1562,19 @@ impl Game {
             }
         }
         self.guests[i].mood = (self.guests[i].mood - gloom).clamp(0.0, 1.0);
+
+        // Come for a remedy: they wait at the counter to be given one (`dispense`).
+        if self.guests[i].ailment.is_some() {
+            let g = &mut self.guests[i];
+            g.waiting += 1;
+            g.mood = (g.mood - 0.004).max(0.0);
+            if f64::from(g.waiting) >= f64::from(def.patience) * self.fx.patience {
+                self.shop.stats.turned_away += 1;
+                self.leave(i, "tired of waiting", true);
+                return false;
+            }
+            return true;
+        }
 
         // Being served.
         if let Some((u, left, s)) = self.guests[i].busy {
@@ -1559,6 +1760,13 @@ impl Game {
                     purse: g.purse,
                     needs: g.needs.iter().map(|v| v.round()).collect(),
                     busy: g.busy.map(|(_, _, s)| self.rs.services[s].id.clone()),
+                    ailment: g.ailment.map(|a| self.rs.craft.ailments[a].id.clone()),
+                    asks: g.asks.map(|r| self.rs.craft.recipes[r].id.clone()),
+                    waiting: g.ailment.map(|_| g.waiting),
+                    patience: g.ailment.map(|_| {
+                        (f64::from(self.rs.guests[g.kind].patience) * self.fx.patience).round()
+                            as u32
+                    }),
                 }
             })
             .collect();
@@ -1615,7 +1823,33 @@ impl Game {
             mode: self.mode,
             grid: [self.width, self.height, self.levels],
             stats: self.stats.clone(),
+            shop: self.shop_view(),
         }
+    }
+
+    /// A fingerprint of the whole game (its view, the dice and what the view hides), to check
+    /// that two machines replaying the same save agree.
+    pub fn fingerprint(&self) -> String {
+        let mut h: u64 = 0xcbf29ce484222325;
+        let mut eat = |b: &[u8]| {
+            for &x in b {
+                h ^= u64::from(x);
+                h = h.wrapping_mul(0x100000001b3);
+            }
+        };
+        eat(serde_json::to_string(&self.snapshot())
+            .unwrap_or_default()
+            .as_bytes());
+        eat(&self.rng.to_le_bytes());
+        for l in &self.shop.lots {
+            eat(&[u8::from(l.adulterated)]);
+        }
+        for m in &self.shop.offers {
+            for o in m {
+                eat(&[u8::from(o.adulterated)]);
+            }
+        }
+        format!("{h:016x}")
     }
 
     /// Inner walls and doors, each on the east or south side of its cell.
@@ -1719,6 +1953,16 @@ pub struct GuestView {
     pub purse: f64,
     pub needs: Vec<f64>,
     pub busy: Option<String>,
+    /// A guest come for a remedy: their ailment, their prescription, how long they have waited
+    /// and will wait.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ailment: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asks: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub patience: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1749,6 +1993,9 @@ pub struct Snapshot {
     /// Width, height and levels of this game's grid.
     pub grid: [usize; 3],
     pub stats: Stats,
+    /// The workshop: date, stock, markets, sites, staff (rulesets with workshop blocks only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shop: Option<ShopView>,
 }
 
 #[derive(Clone, Debug, Serialize)]

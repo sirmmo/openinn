@@ -199,6 +199,264 @@ end
 Combos on the same unit multiply. A guest pays the price at the unit they are served at, combos
 and all; the client shows which combos hold, and where a piece about to be placed would make one.
 
+## The workshop
+
+An inn that **makes things** (an apothecary's shop, a herbalist's stall, a kitchen, an
+alchemist's den) adds the workshop's blocks. They give the game a calendar of seasons and years, a
+stock of ingredients kept in **lots** (each with its age, and, hidden, whether it is false), markets
+to buy from, sites to gather at, techniques and recipes to prepare remedies with, guests who come
+in with an **ailment** and wait to be given one, staff to hire, and inspectors who fine false,
+spoiled and unlocked goods. A ruleset without them plays exactly as before.
+`crates/openinn/tests/workshop/stall.inn` uses every block; Spezieria (a Bolognese apothecary
+of 1570) is the full example.
+
+### calendar
+
+```text
+calendar bologna
+    year 1570                  # the year of day 1
+    days 6                     # days in a season
+    season primavera Primavera # id and name, in order
+    season estate Estate
+    season autunno Autunno
+    season inverno Inverno
+end
+```
+
+The engine's day becomes a date: the snapshot's `shop` has `year`, `season`, `season_day`; a
+`season` event marks each new one. Anywhere a test is allowed, `if season inverno primavera` holds
+in those seasons. A game lasts the inn's `nights` (four seasons of six days for five years: 120).
+
+### axis and virtue
+
+```text
+axis caldo                     # a quality, from one pole to the other
+    name Caldo e freddo
+    poles freddo caldo         # the negative and the positive pole
+    range 4                    # degrees each way: -4 .. 4
+end
+
+virtue purga                   # a named property: purging, soothing, cordial...
+    name Purgativa
+end
+```
+
+Every ingredient has a value on every axis (0 if not given), and a strength in each virtue. A
+mixture's qualities are its parts' **weighted mean**, so a remedy is a point in the space of the
+axes (Galen's qualities, hot to cold and dry to moist, in Spezieria).
+
+### ingredient
+
+```text
+ingredient cannella
+    name Cannella
+    kind spezia
+    quality caldo 3            # hot in the third degree
+    quality secco 3
+    virtue cordiale 2
+    toxic 0                    # harm per dose, against a guest's tolerance
+    poison                     # must be kept locked (a unit with `locks`)
+    keeps 720                  # days before a lot spoils (0: never)
+    price 6                    # a unit's worth: a market's default price, a preparation's cost
+    ref Wikidata www.wikidata.org/wiki/Q28165     # a link for the card: label, address
+    text Bark of an Indian laurel, by way of Venice.
+end
+```
+
+`ref` lines are for the client (the catalog gives them as `{label, url}`, with `https://` in
+front): a ruleset cannot hold `//` or `#`, which start comments, so the address is written
+without its scheme, and `_` in a label is a space. A dataset of ingredients with their
+references is best generated into its own `.inn` file by a script, as Spezieria's is.
+
+### technique
+
+```text
+technique distillare
+    name Distillare
+    at alambicco 1             # units that can do it, and how well (the best one built counts)
+    at lambicco_rame 1.3
+    time 3                     # work time it takes (the workshop's `time` resource)
+    shift secco 1              # added to the mixture's qualities
+    strength 1.1               # the product's potency
+    toxic 1.2                  # its toxicity, times this
+    keeps 360                  # days the product keeps (0: for ever)
+    yield 0.5                  # doses per part
+    needs miele,zucchero 0.3   # at least this share of the parts must be one of these
+    min 2                      # the fewest parts
+    form acqua                 # what the product is called when no recipe matches
+    if global Reputation atLeast 10
+end
+```
+
+### recipe
+
+```text
+recipe teriaca
+    name Teriaca d'Andromaco
+    method mescolare           # the technique (`technique` would start a block)
+    part vipera 4              # ingredient and parts
+    part oppio 1
+    part cannella 2
+    part miele 6
+    tolerance 0.25             # each part's share may stray by this fraction of itself
+    bonus 1.25                 # potency and virtues, times this: made by the book
+    price 30                   # a dose (0: its ingredients' cost times the workshop's markup)
+    public collegio 3          # made only before this inspection, which takes 3 days
+    for peste veleno           # ailments it is written for: physicians prescribe it
+    if global Reputation atLeast 40
+    source Antidotarium Bononiense, Bologna 1574, p. 50
+    ref Scan books.google.com/books?id=XXXX
+    invented                   # not from a historical source: the ruleset's own
+end
+```
+
+A preparation **is** a recipe when it uses the recipe's technique, exactly its ingredients, and
+each in its share within the tolerance; otherwise it is a nameless product of its form. A **public**
+preparation is inspected as it is made: a false or spoiled lot among its parts condemns the batch
+(the parts are lost, and fined); a clean one is approved (`approved` on the lot) and praised three
+times over. Either way the doors stay shut for its days.
+
+### ailment
+
+```text
+ailment catarro
+    name Catarro
+    quality caldo -2           # the distemper: cold and moist in the second degree
+    quality secco -2
+    wants pettorale 1          # virtues the remedy should have
+    season inverno 4           # how often, by season (or `weight 2` all year)
+    season autunno 2
+    if global Reputation atLeast 5
+end
+```
+
+A remedy's **efficacy** against an ailment (0 to 1) is how near its qualities are to the
+**contrary** of the distemper, times how well it carries the virtues wanted, times its potency:
+
+    fit      = 1 - sqrt(sum over axes of ((remedy + distemper) / range)²)   (at least 0)
+    virtues  = mean over `wants` of min(1, remedy's virtue / wanted)
+    efficacy = fit × (0.4 + 0.6 × virtues) × potency                         (0 .. 1)
+
+One degree off on one axis of range 4 costs a quarter.
+
+### Guests with ailments
+
+```text
+guest popolano
+    ailment catarro 3          # what they may come in with, and how often (always with a weight)
+    ailment terzana 1
+    prescription 0.3           # chance of a physician's prescription for a recipe written for it
+    tolerance 1                # harm per dose they bear unhurt (children less)
+    once                       # comes at most once in a game (a famous visitor)
+    patience 60
+    purse 2 12
+end
+```
+
+Such a guest stands at the entrance and waits, `patience` ticks, for a dose (`dispense`); then
+leaves, reviewing the inn by their mood: `0.2 + 0.8 × efficacy`, or at least `0.3 + 0.7 × 0.75`
+when given what their physician prescribed, a quarter less when given something else, a tenth more
+when given it free. A dose's **harm** is its toxicity (a quarter more if spoiled) less the guest's
+tolerance: any harm makes the mood 0 and costs reputation (the workshop's `harm` per point); at
+`lethal` the guest dies (`death` more), and the inspection named by `inquiry` calls at once.
+
+### market and site
+
+```text
+market venezia
+    name Mercanti veneziani
+    sells cannella 6           # ingredient and stock at each restock, at the ingredient's price
+    sells zafferano 2 9        # ... or at this price
+    sells pepe 8 season primavera autunno   # ... only in these seasons
+    restock 0                  # every this many days (0: at the start of each season)
+    vary 0.2                   # prices vary by up to a fifth
+    false 0.12                 # chance that a batch on offer is false
+    if global Reputation atLeast 0
+end
+
+site colli
+    name Colli bolognesi
+    days 1                     # the trip shuts the doors this many days
+    cost 1
+    find salvia 2 5            # ingredient, between this many and that, every season
+    find genziana 1 3 season estate autunno
+    helper Garzoni 0.5         # one of these can go instead, bringing back half
+end
+```
+
+A market's batches are false or not when it restocks; whatever is bought from a false batch is
+false. Only an **assay** (work time) or an inspection tells. A market's supply can also come from
+**outside**: the `supply` command puts goods on offer (another game's trade, say Venetian galleys
+unloading at the Rialto), and they stay until they are bought.
+
+Gathered goods, and what garden beds grow, join the lot of the same thing from the same place
+(their ages averaged); bought goods are a lot each.
+
+### unit lines for the workshop
+
+```text
+unit aiuola_salvia
+    in orto
+    grows salvia 1 season primavera estate   # every morning in these seasons
+end
+
+unit armadio
+    locks 8                    # poison lots it keeps locked
+    if global Reputation atLeast 20          # can be built only while this holds
+end
+```
+
+### staff
+
+```text
+staff garzone
+    name Garzone
+    global Garzoni             # the global resource that counts them
+    cost 20                    # to take one on
+    wage 1                     # every morning (one leaves when the wage cannot be paid)
+    max 2
+    time 3                     # work time each adds every morning
+end
+```
+
+### inspection
+
+```text
+inspection collegio
+    name Visita del Collegio dei Medici
+    every 30                   # days between visits on average (0: only inquiries and ceremonies)
+    first 10                   # never before this day
+    fine false 20              # per false lot found (taken away)
+    fine spoiled 5             # per spoiled lot (thrown away)
+    fine unlocked 10           # per poison lot beyond what the locked cupboards hold
+    detect 0.8                 # chance of finding a false lot
+    praise 2                   # reputation for a clean visit
+    shame 1                    # reputation lost per fault
+end
+```
+
+Fines are paid even into debt.
+
+### workshop
+
+```text
+workshop bottega
+    time Ore 8                 # the work-time global, refilled every morning (plus staff's)
+    assay 1                    # work time an assay takes
+    markup 2                   # a dose's price: its ingredients' cost times this
+    harm 4                     # reputation lost per point of harm
+    death 20                   # and for a death
+    lethal 2                   # harm at which a guest dies
+    inquiry collegio           # the inspection that calls after harm
+    cured 0.6                  # efficacy from which a guest counts as cured
+    simple 0.8                 # potency of an ingredient dispensed as it is
+end
+```
+
+**Every morning** (the first phase of each day) lots age and may spoil, the season may turn,
+markets restock, garden beds yield, staff are paid and the work time refilled, and inspectors may
+call. Work time is spent by preparing and assaying, any time of day.
+
 ## look
 
 How a client draws the inn. The engine passes these lines to the client untouched (in the
@@ -382,4 +640,6 @@ night by night.
 0 by default; `side` is `n`, `e`, `s` or `w`); `next` ends a phase that waits for the player;
 `tick {n}` runs a timed phase on; `eject {guest}` shows a guest the door without a review;
 `plan {cells, walls, stairs}` builds a whole building, free, as a game's first command (an
-import); `rename {name}` gives the inn a name of the player's own. See [the engine](ENGINE.md).
+import); `rename {name}` gives the inn a name of the player's own. The workshop adds `buy`,
+`supply`, `gather`, `prepare`, `dispense`, `assay`, `discard`, `hire` and `dismiss`. See
+[the engine](ENGINE.md).

@@ -15,6 +15,10 @@
 //! idle ledger          # the inn's incremental layer: an OpenIdle game, and how it meets the inn
 //! ```
 //!
+//! An inn that makes things adds the workshop's blocks (`calendar`, `axis`, `virtue`, `ingredient`,
+//! `technique`, `recipe`, `ailment`, `market`, `site`, `staff`, `inspection`, `workshop`): see
+//! [`crate::craft`].
+//!
 //! The incremental layer is an [OpenIdle](https://github.com/sirmmo/openidle) game in the same
 //! folder (`idle.toml`, which is OpenIdle's `game.toml`, `params.toml` and `*.idle` scripts); the
 //! `idle` block says how it and the inn meet (see [`IdleBridge`]).
@@ -24,8 +28,30 @@
 use glassbox::{compile, number, split_blocks, tokenize, Block, Cmp, Error, Line, Rules, Scope};
 
 /// OpenInn's block kinds, compiled here; everything else goes to GlassBox.
-pub const HOST_KINDS: [&str; 11] = [
-    "inn", "phase", "layer", "room", "unit", "need", "service", "guest", "combo", "look", "idle",
+pub const HOST_KINDS: [&str; 23] = [
+    "inn",
+    "phase",
+    "layer",
+    "room",
+    "unit",
+    "need",
+    "service",
+    "guest",
+    "combo",
+    "look",
+    "idle",
+    "calendar",
+    "axis",
+    "virtue",
+    "ingredient",
+    "technique",
+    "recipe",
+    "ailment",
+    "market",
+    "site",
+    "staff",
+    "inspection",
+    "workshop",
 ];
 
 /// What, in the inn, feeds a resource of the incremental layer.
@@ -241,6 +267,12 @@ pub struct UnitKind {
     /// Stairs: join their cell to the same cell one level further (down or up).
     pub stairs: bool,
     pub text: String,
+    /// A garden bed: (ingredient, amount every morning, seasons; empty: all year).
+    pub grows: Vec<(usize, f64, Vec<usize>)>,
+    /// Poison lots it keeps locked.
+    pub locks: u32,
+    /// It can be built only while these hold.
+    pub when: Vec<Test>,
 }
 
 #[derive(Clone, Debug)]
@@ -280,6 +312,8 @@ pub struct ServiceDef {
 pub enum Test {
     Map(usize, Cmp, f64),
     Global(usize, Cmp, f64),
+    /// The calendar's season is one of these (`if season winter spring`).
+    Season(Vec<usize>),
 }
 
 #[derive(Clone, Debug)]
@@ -300,6 +334,15 @@ pub struct GuestDef {
     /// Map emissions at the guest's cell every tick.
     pub emits: Vec<(usize, f64, u32)>,
     pub model: String,
+    /// What they may come in with: (ailment, weight). A guest with ailments waits to be given a
+    /// remedy (`dispense`) instead of walking to services.
+    pub ailments: Vec<(usize, f64)>,
+    /// Chance they bring a physician's prescription for a recipe written for their ailment.
+    pub prescription: f64,
+    /// Harm per dose they bear unhurt.
+    pub tolerance: f64,
+    /// Comes at most once in a game.
+    pub once: bool,
 }
 
 /// A compiled ruleset.
@@ -322,6 +365,10 @@ pub struct Ruleset {
     pub idle: Option<IdleBridge>,
     pub idle_game: Option<IdleGame>,
     pub warnings: Vec<String>,
+    /// The workshop: ingredients, techniques, recipes, ailments, markets... (see [`crate::craft`]).
+    pub craft: crate::craft::Craft,
+    /// Recipes' `for` lines until the ailments are read: (recipe, file, [(ailment, line)]).
+    pub(crate) craft_pending: Vec<crate::craft::PendingCures>,
 }
 
 impl Ruleset {
@@ -377,9 +424,22 @@ pub fn load(all: &[(String, String)]) -> Result<Ruleset, Error> {
     }
     let mut rs = Ruleset::default();
     // Declarations that others refer to, kind by kind.
-    for kind in ["layer", "room", "need", "unit"] {
+    for kind in [
+        "calendar",
+        "axis",
+        "virtue",
+        "ingredient",
+        "layer",
+        "room",
+        "need",
+        "unit",
+    ] {
         for (f, b) in blocks.iter().filter(|(_, b)| b.kind == kind) {
             match kind {
+                "calendar" => crate::craft::calendar(&mut rs, f, b)?,
+                "axis" => crate::craft::axis(&mut rs, f, b)?,
+                "virtue" => crate::craft::virtue(&mut rs, f, b)?,
+                "ingredient" => crate::craft::ingredient(&mut rs, f, b)?,
                 "layer" => layer(&mut rs, f, b)?,
                 "room" => room(&mut rs, f, b)?,
                 "need" => need(&mut rs, f, b)?,
@@ -392,13 +452,40 @@ pub fn load(all: &[(String, String)]) -> Result<Ruleset, Error> {
         let (w, _) = compile(&mut rs.rules, name, text, &HOST_KINDS)?;
         rs.warnings.extend(w);
     }
-    for kind in ["inn", "phase", "service", "guest", "combo", "look", "idle"] {
+    for kind in [
+        "inn",
+        "phase",
+        "service",
+        "technique",
+        "inspection",
+        "recipe",
+        "ailment",
+        "guest",
+        "combo",
+        "market",
+        "site",
+        "staff",
+        "workshop",
+        "look",
+        "idle",
+    ] {
+        if kind == "guest" {
+            crate::craft::resolve_cures(&mut rs)?;
+        }
         for (f, b) in blocks.iter().filter(|(_, b)| b.kind == kind) {
             match kind {
                 "inn" => inn(&mut rs, f, b)?,
                 "phase" => phase(&mut rs, f, b)?,
                 "service" => service(&mut rs, f, b)?,
+                "technique" => crate::craft::technique(&mut rs, f, b)?,
+                "inspection" => crate::craft::inspection(&mut rs, f, b)?,
+                "recipe" => crate::craft::recipe(&mut rs, f, b)?,
+                "ailment" => crate::craft::ailment(&mut rs, f, b)?,
                 "combo" => combo(&mut rs, f, b)?,
+                "market" => crate::craft::market(&mut rs, f, b)?,
+                "site" => crate::craft::site(&mut rs, f, b)?,
+                "staff" => crate::craft::staff(&mut rs, f, b)?,
+                "workshop" => crate::craft::workshop(&mut rs, f, b)?,
                 "look" => look(&mut rs, f, b)?,
                 "idle" => idle(&mut rs, f, b)?,
                 _ => guest(&mut rs, f, b)?,
@@ -406,6 +493,7 @@ pub fn load(all: &[(String, String)]) -> Result<Ruleset, Error> {
         }
     }
     check(&rs)?;
+    crate::craft::check(&rs)?;
     idle_game(&mut rs, all)?;
     Ok(rs)
 }
@@ -467,9 +555,17 @@ fn global(rs: &mut Rules, f: &str, l: &Line, id: &str) -> Result<usize, Error> {
         .map_err(|m| err(f, l, m))
 }
 
-/// `map X <cmp> v` or `global X <cmp> v`, from word `i`.
+/// `map X <cmp> v`, `global X <cmp> v` or `season s...`, from word `i`.
+pub(crate) fn parse_test(rs: &mut Ruleset, f: &str, l: &Line, i: usize) -> Result<Test, Error> {
+    test(rs, f, l, i)
+}
+
 fn test(rs: &mut Ruleset, f: &str, l: &Line, i: usize) -> Result<Test, Error> {
     let what = word(f, l, i)?;
+    if what == "season" {
+        word(f, l, i + 1)?;
+        return Ok(Test::Season(crate::craft::seasons(rs, f, l, i + 1)?));
+    }
     let id = word(f, l, i + 1)?;
     let op = word(f, l, i + 2)?;
     let cmp = Cmp::parse(op).ok_or_else(|| {
@@ -489,7 +585,11 @@ fn test(rs: &mut Ruleset, f: &str, l: &Line, i: usize) -> Result<Test, Error> {
             Ok(Test::Map(m, cmp, v))
         }
         "global" => Ok(Test::Global(global(&mut rs.rules, f, l, id)?, cmp, v)),
-        _ => Err(err(f, l, format!("expected map or global, found {what:?}"))),
+        _ => Err(err(
+            f,
+            l,
+            format!("expected map, global or season, found {what:?}"),
+        )),
     }
 }
 
@@ -636,9 +736,30 @@ fn unit(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
     let mut starts: Vec<(String, f64, &Line)> = Vec::new();
     let mut stairs = false;
     let mut about = String::new();
+    let (mut grows, mut locks, mut when) = (Vec::new(), 0, Vec::new());
     for l in &b.lines {
         match l.words[0].as_str() {
             "stairs" => stairs = true,
+            // grows salvia 2 [season ...]
+            "grows" => {
+                let id = word(f, l, 1)?;
+                let x = rs
+                    .craft
+                    .ingredient(id)
+                    .ok_or_else(|| err(f, l, format!("there is no ingredient {id:?}")))?;
+                let n = number(f, l, 2)?.max(0.0);
+                let seasons = match l.words.get(3).map(String::as_str) {
+                    None => Vec::new(),
+                    Some("season") => crate::craft::seasons(rs, f, l, 4)?,
+                    Some(_) => crate::craft::seasons(rs, f, l, 3)?,
+                };
+                grows.push((x, n, seasons));
+            }
+            "locks" => locks = number(f, l, 1)?.max(0.0) as u32,
+            "if" => {
+                let t = test(rs, f, l, 1)?;
+                when.push(t);
+            }
             "text" => add_text(&mut about, l),
             "name" => name = text(l),
             "cost" => cost = number(f, l, 1)?,
@@ -676,6 +797,9 @@ fn unit(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
         model,
         stairs,
         text: about,
+        grows,
+        locks,
+        when,
     });
     Ok(())
 }
@@ -894,10 +1018,26 @@ fn guest(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
         when: Vec::new(),
         emits: Vec::new(),
         model: String::new(),
+        ailments: Vec::new(),
+        prescription: 0.0,
+        tolerance: 1.0,
+        once: false,
     };
     for l in &b.lines {
         match l.words[0].as_str() {
             "name" => g.name = text(l),
+            // ailment catarro 3 (with its weight: `ailment catarro` alone would start a block)
+            "ailment" => {
+                let id = word(f, l, 1)?;
+                let a = rs
+                    .craft
+                    .ailment(id)
+                    .ok_or_else(|| err(f, l, format!("there is no ailment {id:?}")))?;
+                g.ailments.push((a, number(f, l, 2)?.max(0.0)));
+            }
+            "prescription" => g.prescription = number(f, l, 1)?.clamp(0.0, 1.0),
+            "tolerance" => g.tolerance = number(f, l, 1)?.max(0.0),
+            "once" => g.once = true,
             "weight" => g.weight = number(f, l, 1)?.max(0.0),
             "purse" => g.purse = (number(f, l, 1)?, number(f, l, 2)?),
             "stay" => g.stay = (number(f, l, 1)? as u32, number(f, l, 2)? as u32),
@@ -1245,7 +1385,7 @@ impl Ruleset {
     pub fn catalog(&self) -> serde_json::Value {
         use serde_json::json;
         let res = |r: usize| self.rules.resources[r].id.clone();
-        json!({
+        let mut v = json!({
             "inn": {
                 "id": self.inn.id, "name": self.inn.name,
                 "width": self.inn.width, "height": self.inn.height,
@@ -1294,6 +1434,10 @@ impl Ruleset {
                 "rooms": c.rooms.iter().map(|&r| self.rooms[r].id.clone()).collect::<Vec<_>>(),
                 "price": c.price, "relief": c.relief, "time": c.time, "mood": c.mood,
             })).collect::<Vec<_>>(),
-        })
+        });
+        if self.craft.active() {
+            v["craft"] = crate::craft::catalog(self);
+        }
+        v
     }
 }
