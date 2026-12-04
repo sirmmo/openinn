@@ -135,6 +135,8 @@ pub struct AilmentDef {
     pub name: String,
     /// The distemper, one value per axis: a remedy should be its contrary.
     pub quality: Vec<f64>,
+    /// A request rather than a distemper (`quality any`): only the virtues count.
+    pub any: bool,
     /// (virtue, how much)
     pub wants: Vec<(usize, f64)>,
     /// How often, against a guest's other ailments; per season if `season` lines are given.
@@ -244,6 +246,10 @@ pub struct WorkshopDef {
     pub cured: f64,
     /// How strong a simple dispensed as it is.
     pub simple: f64,
+    /// A global set to the calendar's year every morning (for `if global Year atLeast 1572`).
+    pub year: Option<usize>,
+    /// The most potency counts for in efficacy: strength beyond it does no more good.
+    pub potency: f64,
 }
 
 /// A recipe's `for` lines, kept until the ailments are read: (recipe, file, [(ailment, line)]).
@@ -683,6 +689,7 @@ pub(crate) fn ailment(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error>
         id: b.name.clone(),
         name: b.name.clone(),
         quality: vec![0.0; rs.craft.axes.len()],
+        any: false,
         wants: Vec::new(),
         weight: 1.0,
         seasons: Vec::new(),
@@ -692,6 +699,7 @@ pub(crate) fn ailment(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error>
     for l in &b.lines {
         match l.words[0].as_str() {
             "name" => a.name = text(l),
+            "quality" if l.words.get(1).map(String::as_str) == Some("any") => a.any = true,
             "quality" => {
                 let x = axis_ref(rs, f, l, word(f, l, 1)?)?;
                 a.quality[x] = number(f, l, 2)?;
@@ -955,6 +963,8 @@ pub(crate) fn workshop(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error
         inquiry: None,
         cured: 0.6,
         simple: 0.8,
+        year: None,
+        potency: 1.25,
     };
     for l in &b.lines {
         match l.words[0].as_str() {
@@ -970,6 +980,8 @@ pub(crate) fn workshop(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error
             "lethal" => w.lethal = number(f, l, 1)?.max(0.01),
             "cured" => w.cured = number(f, l, 1)?.clamp(0.0, 1.0),
             "simple" => w.simple = number(f, l, 1)?.max(0.0),
+            "year" => w.year = Some(global(rs, f, l, word(f, l, 1)?)?),
+            "potency" => w.potency = number(f, l, 1)?.max(0.0),
             "inquiry" => {
                 let id = word(f, l, 1)?;
                 w.inquiry = Some(
@@ -1071,7 +1083,7 @@ pub fn catalog(rs: &Ruleset) -> serde_json::Value {
             "source": r.source, "refs": refs(&r.refs), "text": r.text, "invented": r.invented,
         })).collect::<Vec<_>>(),
         "ailments": c.ailments.iter().map(|a| json!({
-            "id": a.id, "name": a.name, "quality": named(&a.quality, &axis),
+            "id": a.id, "name": a.name, "quality": named(&a.quality, &axis), "any": a.any,
             "wants": a.wants.iter().map(|&(v, n)| json!([virtue(v), n])).collect::<Vec<_>>(),
             "text": a.text,
         })).collect::<Vec<_>>(),

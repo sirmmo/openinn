@@ -224,7 +224,11 @@ pub fn efficacy(c: &Craft, ailment: usize, quality: &[f64], virtues: &[f64], pot
         let d = (quality[i] + a.quality[i]) / ax.range;
         err2 += d * d;
     }
-    let fit = (1.0 - err2.sqrt()).max(0.0);
+    let fit = if a.any {
+        1.0
+    } else {
+        (1.0 - err2.sqrt()).max(0.0)
+    };
     let vfit = if a.wants.is_empty() {
         1.0
     } else {
@@ -241,7 +245,8 @@ pub fn efficacy(c: &Craft, ailment: usize, quality: &[f64], virtues: &[f64], pot
             .sum();
         s / a.wants.len() as f64
     };
-    round2((fit * (0.4 + 0.6 * vfit) * potency).clamp(0.0, 1.0))
+    let cap = c.workshop.as_ref().map_or(1.25, |w| w.potency);
+    round2((fit * (0.4 + 0.6 * vfit) * potency.min(cap)).clamp(0.0, 1.0))
 }
 
 impl Game {
@@ -447,6 +452,9 @@ impl Game {
         }
         if let Some(w) = self.rs.craft.workshop.clone() {
             self.gb.accounts[0][w.time] = w.hours + hours;
+            if let Some(g) = w.year {
+                self.gb.accounts[0][g] = f64::from(year);
+            }
         }
         // Inspectors.
         for x in 0..self.rs.craft.inspections.len() {
@@ -868,14 +876,24 @@ impl Game {
         let mut q = vec![0.0; c.axes.len()];
         let mut v = vec![0.0; c.virtues.len()];
         let (mut tox, mut cost) = (0.0, 0.0);
+        // The vehicle (the technique's `needs`: honey, sugar, wax) carries the remedy: it dilutes
+        // its toxicity, but its qualities and virtues are those of the active parts.
+        let vehicle = |x: usize| def.needs.as_ref().is_some_and(|(l, _)| l.contains(&x));
+        let mut active: f64 = parts.iter().filter(|p| !vehicle(p.0)).map(|p| p.1).sum();
+        let all = active <= 0.0;
+        if all {
+            active = total;
+        }
         for &(x, n) in parts {
             let ing: &IngredientDef = &c.ingredients[x];
             let w = n / total;
-            for (a, val) in ing.quality.iter().enumerate() {
-                q[a] += val * w;
-            }
-            for (i, val) in ing.virtues.iter().enumerate() {
-                v[i] += val * w;
+            if all || !vehicle(x) {
+                for (a, val) in ing.quality.iter().enumerate() {
+                    q[a] += val * n / active;
+                }
+                for (i, val) in ing.virtues.iter().enumerate() {
+                    v[i] += val * n / active;
+                }
             }
             tox += ing.toxic * w;
             cost += ing.price * n;
@@ -1232,7 +1250,7 @@ impl Game {
                     fine: def.fine_false,
                 });
                 taken.push(l.id);
-            } else if l.spoiled() {
+            } else if l.spoiled() && l.age > l.keeps + 1 {
                 faults.push(Fault {
                     lot: l.id,
                     item,

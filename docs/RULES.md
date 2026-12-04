@@ -242,8 +242,10 @@ end
 ```
 
 Every ingredient has a value on every axis (0 if not given), and a strength in each virtue. A
-mixture's qualities are its parts' **weighted mean**, so a remedy is a point in the space of the
-axes (Galen's qualities, hot to cold and dry to moist, in Spezieria).
+mixture's qualities and virtues are the **weighted mean** of its **active** parts, so a remedy is a
+point in the space of the axes (Galen's qualities, hot to cold and dry to moist, in Spezieria). A
+technique's vehicle (its `needs`, such as honey or sugar) carries the remedy and dilutes its
+toxicity, but adds no qualities or virtues of its own (unless there is nothing else in it).
 
 ### ingredient
 
@@ -330,14 +332,18 @@ ailment catarro
 end
 ```
 
+An ailment with the line `quality any` is a **request** rather than a distemper (a collector
+asking for a rarity): only the virtues it wants count.
+
 A remedy's **efficacy** against an ailment (0 to 1) is how near its qualities are to the
 **contrary** of the distemper, times how well it carries the virtues wanted, times its potency:
 
     fit      = 1 - sqrt(sum over axes of ((remedy + distemper) / range)²)   (at least 0)
     virtues  = mean over `wants` of min(1, remedy's virtue / wanted)
-    efficacy = fit × (0.4 + 0.6 × virtues) × potency                         (0 .. 1)
+    efficacy = fit × (0.4 + 0.6 × virtues) × min(potency, cap)              (0 .. 1)
 
-One degree off on one axis of range 4 costs a quarter.
+One degree off on one axis of range 4 costs a quarter. `cap` is the workshop's `potency` (1.25
+by default): strength beyond it does no more good.
 
 ### Guests with ailments
 
@@ -435,7 +441,8 @@ inspection collegio
 end
 ```
 
-Fines are paid even into debt.
+A lot that spoiled this very morning is not fined yet: the apothecary has the day to throw it
+away. Fines are paid even into debt.
 
 ### workshop
 
@@ -450,6 +457,8 @@ workshop bottega
     inquiry collegio           # the inspection that calls after harm
     cured 0.6                  # efficacy from which a guest counts as cured
     simple 0.8                 # potency of an ingredient dispensed as it is
+    year Anno                  # a global set to the calendar's year every morning
+    potency 1.25               # the most potency counts for in efficacy
 end
 ```
 
