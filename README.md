@@ -148,7 +148,23 @@ without them plays exactly as before. They are described in
 [Spezieria](https://ingmmo.com/spezieria/) (a Bolognese apothecary of 1570,
 [sirmmo/spezieria](https://github.com/sirmmo/spezieria)) the full one.
 
-Still to come: staff to hire for the night, and more rulesets.
+## Running a business
+
+A ruleset can also **run a business** ([Rulesets](docs/RULES.md#running-a-business-menus-crew-stock-placement)).
+It can have a menu whose dishes the player turns on and off and prices; staff as people, with
+names, skills, tiredness, shifts and training, whose work is a global the kitchen's rules spend;
+ingredients bridged to globals, so GlassBox rules cook from the lots; and cold storage. Rent,
+occasions (match nights, concerts) and regulars who come back can be added too. Inspections of the
+place look at dirt in the kitchen, a fridge next to the heat, and seats whose way out is blocked.
+
+**Placement matters.** Units can block the way, `move` relocates one, a layer at the entrance
+draws passers-by, and `score` blocks value the shop. A **forecast** (`Game::forecast`, the
+`forecast` message) settles a copy of the shop with a placement applied and scores it, so a client
+can show what a move would do before it is made. A ruleset without these lines plays exactly as
+before. `crates/openinn/tests/tycoon/` is a small example, and
+[Nagori](https://ingmmo.com/nagori/) (an izakaya in Bologna) is the full one.
+
+Still to come: more rulesets.
 
 ## Credits
 
