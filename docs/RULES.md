@@ -107,6 +107,45 @@ end
 
 Players can turn a unit a quarter at a time (the `turn` command); it changes only how it looks.
 
+A guest is served in the cell of the unit serving them (a unit takes one cell, one to a cell),
+and no more guests at once than its `seats`. Between services they are free to go.
+
+## Seats held for the visit
+
+A unit with the line `hold` is a place a guest sits down at and keeps (a table, a stool at the
+counter): the first time one is served there, the guest takes one of its seats and holds it for
+the rest of the visit. Every later need that unit gives is served at that seat (the food comes
+to the table); for the others (the toilet, a smoke outside) the guest goes where they are given
+and comes back, still holding the seat, and with nothing to do they return to it. A unit that
+`hold`s seats takes as many guests as its `seats`, served or not, so a full house turns
+newcomers away.
+
+```text
+unit table4
+    seats 4
+    hold                       # a guest keeps a seat here for the whole visit
+end
+
+guest couple
+    sits table2,private 0.6    # points for a seat at these when choosing (negative: avoided)
+end
+
+inn izakaya
+    seating 0.05 100           # choosing a seat: −0.05 a step away, +100 per unit of mood a tick
+end
+```
+
+A guest without a seat who needs something these units give does not take the nearest
+one: of all the free seats they can reach that give it, they choose the one that scores best,
+adding their `sits` points for its unit, the `seating` mood weight (100 by default) times the mood
+a tick its cell would give them (their `like` lines that hold there, less their `dislike` lines:
+the noise, the heat, the smoke and the appeal at that seat), and taking away the `seating` walk
+weight (0.05 by default) for every step to it; on a tie, the nearest. A seat is theirs from the
+moment they choose it, while they walk there. Nobody leaves for want of a seat while one that
+gives what they need is free and in reach. Rulesets without `hold` play as before: guests go
+to the nearest free unit for each need. (Guests come one at a time: there are no parties yet,
+so a couple is one guest, who likes tables for two.)
+
 A unit with the line `stairs` joins its cell to the same cell on the next level (below in an
 inn whose levels go `down`, above in one that goes `up`). A cell on another level can be dug
 next to a dug cell on its own level, or where stairs lead. Guests take the stairs, and so do
@@ -762,6 +801,28 @@ read when the player comes back, so ledger upgrades in the expression raise it (
 Mimic's starts at 1000 gold and climbs to 5000, 10000 and 15000). Expressions are OpenIdle's, so an upgrade is 1 once bought, an action 1 while it
 lasts, a resource its amount. A `restart` prestige keeps the idle game (what its `keep` lists)
 and starts the inn over: a new building, from the ruleset's `start`, with new dice.
+
+## Seats in the view
+
+The browser game sits a guest on a chair of the unit serving them (or, at units that `hold` seats, the
+unit whose seat they hold) when the `look` block names the unit's seats: a line
+`seats-<unit>` with one anchor per seat, `x:z:degrees:y`, in cells from the cell's centre like a
+model hint's parts (before the unit turns; towards the wall behind is −z). `degrees` is the way
+the seated guest faces, as a model part's turn (0 faces +z; a chair drawn at `chair:0:-0.3:0`
+faces the table at the centre, so its seat is `0:-0.3:0`); left empty (`0:-0.3::0.24`), the guest
+faces the cell's centre. `y` is the height they sit at: the seat's top, for guests whose `sit`
+clip sits on the floor (Kenney's Mini Characters).
+
+```text
+look dungeon
+    seats-cardtable 0:-0.25:0:0.12 0:0.25:180:0.12
+end
+```
+
+Each guest takes the free anchor nearest them and keeps it while they stay in that cell (or hold
+the seat); two guests never share one. They walk to the chair, sit facing the table, and stand
+before walking off. Units without the line, or guests beyond its anchors, stand round the cell
+as before.
 
 ## Model hints
 

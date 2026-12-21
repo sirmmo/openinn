@@ -991,4 +991,15 @@ look station
     idlename Contracts
     help help.html
     style style.css
+    # Where the view sits guests (docs/RULES.md, Seats in the view): the chairs, as the models
+    # place them (the kit's seats are 0.25 high, times the furniture's 3).
+    seats-bar -0.28:0.32:180:0.19 0.28:0.32:180:0.19
+    seats-table 0:-0.3:0:0.19 0:0.3:180:0.19
+    seats-booth -0.2:-0.33:0:0.2 0.2:-0.33:0:0.2 -0.2:0.33:180:0.2 0.2:0.33:180:0.2
+    seats-armchair -0.2:0.05:180:0.2 0.2:0.05:180:0.2
+    seats-greenbar -0.22:0.33:180:0.2 0.22:0.33:180:0.2
+    seats-viewbench -0.32:0.1:180:0.2 0:0.1:180:0.2 0.32:0.1:180:0.2
+    seats-starmap -0.4:0:90:0.19 0.4:0:270:0.19
+    seats-arcade 0:0.3:180:0.17
+    seats-simrig 0:0.15:180:0.2
 end

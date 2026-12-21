@@ -51,7 +51,25 @@ function readLook(raw = {}) {
     inner: num(w('inner')[0], 0.55),
     door: w('door')[0],
     level: num(w('level')[0], 7),
+    seats: readSeats(raw),
   };
+}
+
+// `seats-<unit> x:z:degrees:y ...` lines: the chairs of a unit, one anchor per seat, in cells from
+// the cell's centre as in model hints (before the unit turns). A seated guest faces `degrees` (0 is
+// towards +z, the way a model part at 0 faces; left out, towards the cell's centre) and sits at
+// height y (in cells; the seat's top, for guests whose `sit` clip sits on the floor).
+function readSeats(raw) {
+  const out = {};
+  for (const [key, line] of Object.entries(raw)) {
+    if (!key.startsWith('seats-')) continue;
+    out[key.slice(6)] = String(line || '').split(/\s+/).filter(Boolean).map((t) => {
+      const [x, z, deg, y] = t.split(':');
+      const rot = deg === undefined || deg === '' || Number.isNaN(+deg) ? null : (+deg * Math.PI) / 180;
+      return { x: +x || 0, z: +z || 0, y: +y || 0, rot };
+    });
+  }
+  return out;
 }
 
 // How far apart levels are drawn, and which way they go (set from the ruleset by View.load).
@@ -97,7 +115,8 @@ export class View {
     this.walls = new Map(); // "x,y,z,side" -> { obj, door }
     this.landings = new Map(); // "x,y,z" -> where stairs from the level before come out
     this.level = 0; // the level shown
-    this.guests = new Map(); // id -> { obj, mixer, actions, from, to, ... }
+    this.guests = new Map(); // id -> { obj, mixer, actions, moves, seat, ... }
+    this.seats = new Map(); // guest id -> { key: "x,y,z" of the unit, unit, i: which anchor }
     this.overlay = new Map();
     this.layer = null;
     this.hints = new THREE.Group();
@@ -471,38 +490,61 @@ export class View {
   // ---------- guests ----------
 
   syncGuests(view) {
+    this.assignSeats(view);
     const seen = new Set();
-    // Guests sharing a cell stand evenly around it.
+    // Guests sharing a cell stand evenly around it (those on a chair aside).
     const slots = new Map();
     const count = new Map();
     for (const g of view.guests) {
+      if (this.seats.has(g.id)) continue;
       const k = `${g.x},${g.y},${g.z}`;
       slots.set(g.id, count.get(k) || 0);
       count.set(k, (count.get(k) || 0) + 1);
     }
+    const walk = Math.max(0.05, this.tickTime - 0.25); // time to reach a chair within the tick
     for (const g of view.guests) {
       seen.add(g.id);
       let v = this.guests.get(g.id);
-      const spot = this.guestSpot(g, slots.get(g.id), count.get(`${g.x},${g.y},${g.z}`));
-      if (!v) {
+      const seat = this.seats.get(g.id);
+      const pose = seat && this.seatPose(seat, g);
+      const spot = pose ? pose.pos : this.guestSpot(g, slots.get(g.id), count.get(`${g.x},${g.y},${g.z}`));
+      const seatId = seat ? `${seat.key}#${seat.i}` : null;
+      const fresh = !v;
+      if (fresh) {
         v = this.makeGuest(g);
         if (!v) continue;
-        v.obj.position.copy(spot);
-        v.from = spot.clone();
         this.guests.set(g.id, v);
-      } else {
-        v.from = v.obj.position.clone();
       }
-      // Taking the stairs: no gliding between levels.
-      if (v.data && v.data.z !== g.z) v.from = spot.clone();
-      v.to = spot;
+      // New, or taking the stairs: no gliding between levels.
+      if (fresh || v.data.z !== g.z) {
+        v.obj.position.copy(spot);
+        v.moves = [{ to: spot, dur: 0, play: pose ? 'sit' : g.busy ? 'sit' : 'idle', rot: pose?.rot }];
+      } else if (pose && v.seat === seatId) {
+        // On their chair already (or still on the way to it).
+        if (!v.moves.length) v.moves = [{ to: spot, dur: 0.15, play: 'sit', rot: pose.rot }];
+      } else {
+        v.moves = [];
+        const from = v.obj.position.clone();
+        if (v.seat) {
+          // Off the chair first, where it stands.
+          from.y = levelY(v.data.z);
+          v.moves.push({ to: from.clone(), dur: 0.12, play: 'idle' });
+        }
+        if (pose) {
+          // To the chair on foot, then up onto it, facing the table.
+          const foot = spot.clone().setY(levelY(g.z));
+          v.moves.push({ to: foot, dur: walk, play: from.distanceTo(foot) > 0.2 ? 'walk' : 'idle', rot: 'travel' });
+          v.moves.push({ to: spot, dur: 0.18, play: 'sit', rot: pose.rot });
+        } else {
+          const moving = from.distanceTo(spot) > 0.2;
+          v.moves.push({ to: spot, dur: this.tickTime, play: g.busy ? 'sit' : moving ? 'walk' : 'idle', rot: moving ? 'travel' : undefined });
+        }
+      }
+      v.seat = seatId;
       v.obj.visible = g.z === this.level;
       v.busy = g.busy;
       v.mood = g.mood;
       v.data = g;
-      const moving = v.from.distanceTo(v.to) > 0.2;
-      this.play(v, g.busy ? 'sit' : moving ? 'walk' : 'idle');
-      if (moving) v.obj.rotation.y = Math.atan2(v.to.x - v.from.x, v.to.z - v.from.z);
       v.ring.material.color.setHSL(0.33 * g.mood, 0.75, 0.5);
     }
     for (const [id, v] of this.guests) {
@@ -512,6 +554,59 @@ export class View {
       }
     }
     this.sinceTick = 0;
+  }
+
+  // Who sits where. A guest served at a unit whose look has `seats-<unit>` anchors, or back at the
+  // unit whose seat they hold for the visit (`seat`, at units that `hold` seats), takes the free chair
+  // nearest them, and keeps it while they stay in that cell: two guests never share one, and a
+  // guest lingering after being served gives theirs up only to one being served or holding a seat.
+  assignSeats(view) {
+    const byId = new Map(view.guests.map((g) => [g.id, g]));
+    const cellOf = (g) => `${g.x},${g.y},${g.z}`;
+    const holds = (g) => !!g && (!!g.busy || (!!g.seat && g.seat.join() === cellOf(g)));
+    for (const [id, s] of this.seats) {
+      const g = byId.get(id);
+      const u = this.units.get(s.key);
+      if (!g || cellOf(g) !== s.key || !u || u.unit !== s.unit || s.i >= (this.look.seats[u.unit]?.length || 0)) this.seats.delete(id);
+    }
+    const taken = new Map(); // unit key -> Map(anchor -> guest id)
+    const usedAt = (key) => taken.get(key) || taken.set(key, new Map()).get(key);
+    for (const [id, s] of this.seats) usedAt(s.key).set(s.i, id);
+    for (const g of view.guests) {
+      if (!holds(g) || this.seats.has(g.id)) continue;
+      const key = cellOf(g);
+      const u = this.units.get(key);
+      const anchors = u && this.look.seats[u.unit];
+      if (!anchors?.length) continue;
+      const used = usedAt(key);
+      let free = anchors.map((_, i) => i).filter((i) => !used.has(i));
+      if (!free.length) {
+        // Every chair taken: one guest who has been served already stands up.
+        const idle = [...used].find(([, id]) => !holds(byId.get(id)));
+        if (!idle) continue;
+        used.delete(idle[0]);
+        this.seats.delete(idle[1]);
+        free = [idle[0]];
+      }
+      const at = this.guests.get(g.id)?.obj.position || cellCenter(g.x, g.y, g.z);
+      const near = (i) => this.seatPose({ key, unit: u.unit, i }, g).pos.distanceToSquared(at);
+      const i = free.reduce((a, b) => (near(b) < near(a) ? b : a));
+      used.set(i, g.id);
+      this.seats.set(g.id, { key, unit: u.unit, i });
+    }
+  }
+
+  // Where a seat anchor is in the world, turned with its unit, and which way its guest faces.
+  seatPose(seat, g) {
+    const u = this.units.get(seat.key);
+    const a = this.look.seats[seat.unit][seat.i];
+    const th = u.obj.rotation.y;
+    const [c, s] = [Math.cos(th), Math.sin(th)];
+    const [lx, lz] = [a.x * CELL, a.z * CELL];
+    const centre = cellCenter(g.x, g.y, g.z);
+    const pos = centre.clone().add(new THREE.Vector3(lx * c + lz * s, a.y * CELL, -lx * s + lz * c));
+    const rot = a.rot === null ? Math.atan2(centre.x - pos.x, centre.z - pos.z) : th + a.rot;
+    return { pos, rot };
   }
 
   makeGuest(g) {
@@ -534,7 +629,7 @@ export class View {
     const mixer = new THREE.AnimationMixer(body);
     const actions = {};
     for (const clip of this.clips[kind.model] || []) actions[clip.name] = mixer.clipAction(clip);
-    return { obj, body, ring, mixer, actions, current: null };
+    return { obj, body, ring, mixer, actions, current: null, moves: [], seat: null };
   }
 
   play(v, name) {
@@ -547,7 +642,7 @@ export class View {
   }
 
   // Where a guest stands: spread around the cell so several do not overlap; next to the unit
-  // when being served.
+  // when being served at one without seat anchors.
   guestSpot(g, slot, of) {
     const p = cellCenter(g.x, g.y, g.z);
     const a = (slot / of) * TAU + (g.x * 7 + g.y * 3) * 0.7;
@@ -721,12 +816,38 @@ export class View {
     this.sun.target.position.copy(target);
   }
 
+  // Plays a guest's moves in turn: each goes from where they are to `to` in `dur` seconds,
+  // with an animation, and turns them (`travel`: the way they go).
+  stepGuest(v, dt) {
+    let left = dt;
+    while (v.moves.length && left >= 0) {
+      const m = v.moves[0];
+      if (!m.from) {
+        m.from = v.obj.position.clone();
+        m.t = 0;
+        this.play(v, m.play);
+        if (m.rot === 'travel') {
+          if (m.from.distanceTo(m.to) > 0.2) v.obj.rotation.y = Math.atan2(m.to.x - m.from.x, m.to.z - m.from.z);
+        } else if (typeof m.rot === 'number') v.obj.rotation.y = m.rot;
+      }
+      const need = m.dur - m.t;
+      if (left < need) {
+        m.t += left;
+        v.obj.position.lerpVectors(m.from, m.to, m.t / m.dur);
+        return;
+      }
+      left -= Math.max(0, need);
+      v.obj.position.copy(m.to);
+      v.moves.shift();
+      if (!v.moves.length) return;
+    }
+  }
+
   frame() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
     this.sinceTick += dt;
-    const t = Math.min(1, this.sinceTick / this.tickTime);
     for (const v of this.guests.values()) {
-      v.obj.position.lerpVectors(v.from, v.to, t);
+      this.stepGuest(v, dt);
       v.mixer.update(dt);
     }
     const now = this.clock.elapsedTime;

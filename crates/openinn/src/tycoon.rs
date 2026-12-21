@@ -773,6 +773,7 @@ impl Game {
             finish: self.finish.clone(),
             name: None,
             seated: vec![0; self.seated.len()],
+            held: vec![0; self.held.len()],
             guests: Vec::new(),
             next_guest: self.next_guest,
             phase: self.phase,

@@ -182,6 +182,10 @@ pub struct InnDef {
     pub upkeep: (f64, f64),
     /// Moving a unit to another cell costs this (the `move` command).
     pub move_cost: f64,
+    /// How a guest chooses a seat at the units that `hold` seats (`seating <walk> <mood>`): a seat's
+    /// score drops by `walk` per step away and rises by `mood` times the mood a tick its cell
+    /// gives the guest (their likes less their dislikes there).
+    pub seating: (f64, f64),
     /// The part of a unit's cost that comes back when it is removed (sold).
     pub refund: f64,
 }
@@ -294,6 +298,9 @@ pub struct UnitKind {
     pub blocks: bool,
     /// Cold storage: so much of cold ingredients (`cold` in an ingredient) it keeps chilled.
     pub chills: f64,
+    /// Seats held for the visit (`hold`): a guest served here keeps one of its seats for the rest
+    /// of the visit, and is served there for every need it gives.
+    pub hold: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -389,6 +396,9 @@ pub struct GuestDef {
     pub emits_if: Vec<Option<Test>>,
     /// A need eased every tick where a test holds: (need, amount, test).
     pub eases: Vec<(usize, f64, Test)>,
+    /// Seats they like (`sits counter_seat,window_seat 2`): points a seat at these units scores
+    /// when they choose one (negative: they avoid them).
+    pub sits: Vec<(Vec<usize>, f64)>,
 }
 
 /// How a ruleset scores the shop (`score value`): a sum of terms, worked out in a forecast.
@@ -857,7 +867,7 @@ fn unit(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
     let mut stairs = false;
     let mut about = String::new();
     let (mut grows, mut locks, mut when) = (Vec::new(), 0, Vec::new());
-    let (mut blocks, mut chills) = (false, 0.0);
+    let (mut blocks, mut chills, mut hold) = (false, 0.0, false);
     for l in &b.lines {
         match l.words[0].as_str() {
             "stairs" => stairs = true,
@@ -878,6 +888,7 @@ fn unit(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
             }
             "locks" => locks = number(f, l, 1)?.max(0.0) as u32,
             "blocks" => blocks = true,
+            "hold" => hold = true,
             "chills" => chills = number(f, l, 1)?.max(0.0),
             "if" => {
                 let t = test(rs, f, l, 1)?;
@@ -925,6 +936,7 @@ fn unit(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
         when,
         blocks,
         chills,
+        hold,
     });
     Ok(())
 }
@@ -947,6 +959,7 @@ fn inn(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
         wall_cost: 4.0,
         door_cost: 8.0,
         refund: 0.5,
+        seating: (0.05, 100.0),
         ..Default::default()
     };
     let mut endless = None;
@@ -1019,6 +1032,8 @@ fn inn(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
                 }
             }
             "move" => d.move_cost = number(f, l, 1)?.max(0.0),
+            // seating 0.05 100: points lost per step, points per unit of mood a tick
+            "seating" => d.seating = (number(f, l, 1)?.max(0.0), number(f, l, 2)?.max(0.0)),
             "refund" => d.refund = number(f, l, 1)?.clamp(0.0, 1.0),
             _ => return Err(unknown(f, b, l)),
         }
@@ -1210,6 +1225,7 @@ fn guest(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
         regular: None,
         emits_if: Vec::new(),
         eases: Vec::new(),
+        sits: Vec::new(),
     };
     for l in &b.lines {
         match l.words[0].as_str() {
@@ -1245,6 +1261,17 @@ fn guest(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
                 if l.words.len() > 2 {
                     g.fond_mood = number(f, l, 2)?;
                 }
+            }
+            // sits table2,table4 1.5
+            "sits" => {
+                let mut units = Vec::new();
+                for id in word(f, l, 1)?.split(',').filter(|s| !s.is_empty()) {
+                    units.push(
+                        rs.unit(id)
+                            .ok_or_else(|| err(f, l, format!("there is no unit {id:?}")))?,
+                    );
+                }
+                g.sits.push((units, number(f, l, 2)?));
             }
             // regular Regulars 0.75 1 [0.35 1]
             "regular" => {
@@ -1653,7 +1680,7 @@ impl Ruleset {
             })).collect::<Vec<_>>(),
             "units": self.units.iter().map(|u| json!({
                 "id": u.id, "name": u.name, "cost": u.cost, "seats": u.seats, "model": u.model,
-                "stairs": u.stairs, "text": u.text, "blocks": u.blocks, "chills": u.chills,
+                "stairs": u.stairs, "text": u.text, "blocks": u.blocks, "chills": u.chills, "hold": u.hold,
                 "rooms": u.rooms.iter().map(|&r| self.rooms[r].id.clone()).collect::<Vec<_>>(),
                 "services": self.services.iter().filter(|s| s.units.contains(&self.unit(&u.id).unwrap()))
                     .map(|s| s.id.clone()).collect::<Vec<_>>(),

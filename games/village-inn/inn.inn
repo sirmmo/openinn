@@ -1269,4 +1269,9 @@ look village
     help help.html
     style style.css
     achievements achievements.json triggers.json   # openachievements' manifest, and when each happens
+    # Where the view sits guests (docs/RULES.md, Seats in the view): the chairs at the tables
+    # (KayKit's seats are 0.5 high; guests face the table).
+    seats-table 0:-0.32::0.125 0:0.32::0.125
+    seats-draughts 0:-0.25::0.125 0:0.25::0.125
+    seats-desk 0:0.2::0.125
 end

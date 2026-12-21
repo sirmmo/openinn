@@ -466,6 +466,8 @@ struct Guest {
     /// Mood lost to each dislike, for the review's cause.
     gloom: Vec<f64>,
     spent: f64,
+    /// The unit whose seat they hold for the visit (one that `hold`s seats).
+    seat: Option<usize>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -510,6 +512,9 @@ pub struct Game {
     /// The inn's name, if the player gave it one.
     pub name: Option<String>,
     seated: Vec<u32>,
+    /// Seats held for the visit at each unit that `hold`s them (by guests sitting there or away from it
+    /// for a moment, at the toilet or out for a smoke).
+    held: Vec<u32>,
     guests: Vec<Guest>,
     next_guest: u32,
     pub phase: usize,
@@ -591,6 +596,7 @@ impl Game {
             finish: vec![None; n],
             name: None,
             seated: Vec::new(),
+            held: Vec::new(),
             guests: Vec::new(),
             next_guest: 1,
             phase: 0,
@@ -1077,6 +1083,7 @@ impl Game {
         self.unit_rot.push(0);
         self.combo_on.push(Vec::new());
         self.seated.push(0);
+        self.held.push(0);
         if self.rs.units[k].stairs {
             if let Some(next) = self.next_level(cell) {
                 self.link(cell, next);
@@ -1558,6 +1565,7 @@ impl Game {
             refused: false,
             gloom: vec![0.0; def.dislikes.len()],
             spent: 0.0,
+            seat: None,
         };
         if self.shop_active() {
             self.on_arrival(&mut guest);
@@ -1605,6 +1613,145 @@ impl Game {
         None
     }
 
+    /// Whether guest `gi` can sit at unit `u` now: at a unit that `hold`s seats, their own seat, or a
+    /// free one if they hold none; elsewhere, a seat nobody is being served at.
+    fn has_seat(&self, u: usize, gi: usize) -> bool {
+        let k = &self.rs.units[self.unit_kind[u]];
+        if !self.gb.units[u].alive {
+            return false;
+        }
+        if !k.hold {
+            return self.seated[u] < k.seats;
+        }
+        match self.guests[gi].seat {
+            Some(s) => s == u,
+            None => self.held[u] < k.seats,
+        }
+    }
+
+    /// The first step from cell `from` towards cell `to` (breadth first, round units that
+    /// `block`, as [`Game::find`] walks): `from` itself when there, None when out of reach.
+    fn route(&self, from: usize, to: usize) -> Option<usize> {
+        let (start, goal) = (self.place[from], self.place[to]);
+        if start == goal {
+            return Some(from);
+        }
+        let mut prev = vec![NONE; self.graph.len()];
+        let mut q = VecDeque::from([start]);
+        prev[start] = start;
+        while let Some(p) = q.pop_front() {
+            if p == goal {
+                let mut step = p;
+                while prev[step] != start {
+                    step = prev[step];
+                }
+                return Some(self.cell_of[step]);
+            }
+            if p != start {
+                if let Some(u) = self.unit_at[self.cell_of[p]] {
+                    if self.gb.units[u].alive && self.rs.units[self.unit_kind[u]].blocks {
+                        continue;
+                    }
+                }
+            }
+            for &n in &self.graph[p] {
+                if prev[n] == NONE {
+                    prev[n] = p;
+                    q.push_back(n);
+                }
+            }
+        }
+        None
+    }
+
+    /// A seat for guest `gi`, who holds none, wanting `need`: of the units that `hold` seats in reach
+    /// with a free seat and a service for it, the best by the guest's `sits` lines, plus the
+    /// inn's `seating` mood weight times the mood a tick the seat's cell gives them (their likes
+    /// less their dislikes there), less its walk weight per step; the nearest on a tie. Returns
+    /// the unit and the service.
+    fn choose_seat(&self, from: usize, need: usize, gi: usize) -> Option<(usize, usize)> {
+        if !self.rs.units.iter().any(|k| k.hold) {
+            return None;
+        }
+        let g = &self.guests[gi];
+        let def = &self.rs.guests[g.kind];
+        let (walk, weight) = self.rs.inn.seating;
+        let start = self.place[from];
+        let mut dist = vec![u32::MAX; self.graph.len()];
+        let mut q = VecDeque::from([start]);
+        dist[start] = 0;
+        let mut best: Option<(f64, usize, usize)> = None;
+        while let Some(p) = q.pop_front() {
+            let c = self.cell_of[p];
+            if let Some(u) = self.unit_at[c] {
+                let k = self.unit_kind[u];
+                if self.rs.units[k].hold {
+                    if let Some(s) = self.offer(u, need, gi) {
+                        let likes: f64 = def
+                            .sits
+                            .iter()
+                            .filter(|(units, _)| units.contains(&k))
+                            .map(|(_, v)| v)
+                            .sum();
+                        let mood: f64 = -def
+                            .dislikes
+                            .iter()
+                            .filter(|(t, _)| self.test_guest(t, c, g))
+                            .map(|(_, a)| a)
+                            .sum::<f64>();
+                        let score = likes + weight * mood - walk * f64::from(dist[p]);
+                        if best.map_or(true, |(b, _, _)| score > b) {
+                            best = Some((score, u, s));
+                        }
+                    }
+                }
+                if p != start && self.gb.units[u].alive && self.rs.units[k].blocks {
+                    continue;
+                }
+            }
+            for &n in &self.graph[p] {
+                if dist[n] == u32::MAX {
+                    dist[n] = dist[p] + 1;
+                    q.push_back(n);
+                }
+            }
+        }
+        best.map(|(_, u, s)| (u, s))
+    }
+
+    /// Where guest `gi` goes for `need`: to their seat if they hold one that gives it; else,
+    /// holding none, to the best free seat in reach at a unit that `hold`s seats (held from now for the
+    /// visit); else to the nearest unit that gives it ([`Game::find`]). Returns the first step,
+    /// the unit and the service.
+    fn seek(&mut self, from: usize, need: usize, gi: usize) -> Option<(usize, usize, usize)> {
+        if let Some(u) = self.guests[gi].seat {
+            if !self.gb.units[u].alive {
+                self.release(gi);
+            } else if let Some(s) = self.offer(u, need, gi) {
+                if let Some(step) = self.route(from, self.unit_cell[u]) {
+                    return Some((step, u, s));
+                }
+            }
+        }
+        if self.guests[gi].seat.is_none() {
+            if let Some((u, s)) = self.choose_seat(from, need, gi) {
+                if let Some(step) = self.route(from, self.unit_cell[u]) {
+                    self.guests[gi].seat = Some(u);
+                    self.held[u] += 1;
+                    return Some((step, u, s));
+                }
+            }
+        }
+        self.find(from, need, gi)
+    }
+
+    /// Gives up the seat a guest holds, if any.
+    fn release(&mut self, gi: usize) {
+        if let Some(u) = self.guests[gi].seat.take() {
+            self.held[u] = self.held[u].saturating_sub(1);
+        }
+    }
+
     /// Whether a service can be given at a unit to a guest now (its seat aside).
     fn can_give(&self, u: usize, s: usize, g: &Guest) -> bool {
         let sv = &self.rs.services[s];
@@ -1623,8 +1770,7 @@ impl Game {
     /// The service a unit gives a guest for a need: one they are fond of first, then the first
     /// listed.
     fn offer(&self, u: usize, need: usize, gi: usize) -> Option<usize> {
-        let k = self.unit_kind[u];
-        if !self.gb.units[u].alive || self.seated[u] >= self.rs.units[k].seats {
+        if !self.has_seat(u, gi) {
             return None;
         }
         let g = &self.guests[gi];
@@ -1756,6 +1902,14 @@ impl Game {
         }
         let Some((need, _)) = want else {
             self.guests[i].waiting = 0;
+            // Nothing wanted: back to their seat, if they hold one.
+            if let Some(u) = self.guests[i].seat {
+                if self.gb.units[u].alive {
+                    if let Some(step) = self.route(cell, self.unit_cell[u]) {
+                        self.guests[i].cell = step;
+                    }
+                }
+            }
             return true;
         };
         if !self.guests[i].refused {
@@ -1770,7 +1924,7 @@ impl Game {
                 });
             }
         }
-        match self.find(cell, need, i) {
+        match self.seek(cell, need, i) {
             Some((step, u, s)) if step == cell => {
                 let sv = self.rs.services[s].clone();
                 let price = self.unit_price(u, s);
@@ -1840,6 +1994,7 @@ impl Game {
     }
 
     fn leave(&mut self, i: usize, why: &str, review: bool) {
+        self.release(i);
         let g = self.guests.remove(i);
         if let Some((u, _, _)) = g.busy {
             self.seated[u] = self.seated[u].saturating_sub(1);
@@ -1922,7 +2077,7 @@ impl Game {
                     z,
                     unit: k.id.clone(),
                     model: k.model.clone(),
-                    seated: self.seated[u],
+                    seated: if k.hold { self.held[u] } else { self.seated[u] },
                     rot: self.unit_rot[u],
                     combos: self
                         .active(u)
@@ -1946,6 +2101,10 @@ impl Game {
                     purse: g.purse,
                     needs: g.needs.iter().map(|v| v.round()).collect(),
                     busy: g.busy.map(|(_, _, s)| self.rs.services[s].id.clone()),
+                    seat: g.seat.filter(|&u| self.gb.units[u].alive).map(|u| {
+                        let (x, y, z) = self.xyz(self.unit_cell[u]);
+                        [x, y, z]
+                    }),
                     ailment: g.ailment.map(|a| self.rs.craft.ailments[a].id.clone()),
                     asks: g.asks.map(|r| self.rs.craft.recipes[r].id.clone()),
                     waiting: g.ailment.map(|_| g.waiting),
@@ -2140,6 +2299,9 @@ pub struct GuestView {
     pub purse: f64,
     pub needs: Vec<f64>,
     pub busy: Option<String>,
+    /// Where the unit is whose seat they hold for the visit (units that `hold` seats): `[x, y, z]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seat: Option<[usize; 3]>,
     /// A guest come for a remedy: their ailment, their prescription, how long they have waited
     /// and will wait.
     #[serde(skip_serializing_if = "Option::is_none")]

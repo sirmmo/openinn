@@ -110,7 +110,10 @@ guest the most mood).
 * `walls`: `{x, y, z, side, door}`, each on the `e` or `s` side of its cell;
 * `units`: `{x, y, z, unit, model, seated, rot, combos}` (`rot`: quarter turns clockwise;
   `combos`: those that hold for it now);
-* `guests`: `{id, kind, x, y, z, mood, purse, needs, busy}` (`busy` names the service being given);
+* `units`' `seated` is the guests being served there, or, at a unit that `hold`s seats, the seats held;
+* `guests`: `{id, kind, x, y, z, mood, purse, needs, busy, seat}` (`busy` names the service being
+  given, at the unit standing in the guest's cell: a unit takes one cell, one to a cell; `seat`,
+  only for a guest holding one at a unit that `hold`s seats, is that unit's `[x, y, z]`);
 * `mode` (`season` or `endless`) and `grid`: `[width, height, levels]`;
 * `idle`: the incremental layer as OpenIdle's view for the inn's player (resources, generators,
   upgrades, actions, milestones, prestiges), with its `offline_max`; `prices`: each service's
