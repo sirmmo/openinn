@@ -28,7 +28,7 @@
 use glassbox::{compile, number, split_blocks, tokenize, Block, Cmp, Error, Line, Rules, Scope};
 
 /// OpenInn's block kinds, compiled here; everything else goes to GlassBox.
-pub const HOST_KINDS: [&str; 23] = [
+pub const HOST_KINDS: [&str; 25] = [
     "inn",
     "phase",
     "layer",
@@ -52,6 +52,8 @@ pub const HOST_KINDS: [&str; 23] = [
     "staff",
     "inspection",
     "workshop",
+    "occasion",
+    "score",
 ];
 
 /// What, in the inn, feeds a resource of the incremental layer.
@@ -170,6 +172,18 @@ pub struct InnDef {
     /// Costs of an inner wall and of a door on the edge between two dug cells.
     pub wall_cost: f64,
     pub door_cost: f64,
+    /// How guests feel about prices the player set (the `menu` command): mood changes by
+    /// `pricing × (written − set) / written` per service; 0 for rulesets without menus.
+    pub pricing: f64,
+    /// Where this layer is high, prices are forgiven: the pricing effect is divided by
+    /// `1 + per × layer` at the unit (appeal lets you charge more).
+    pub pricing_ease: Option<(usize, f64)>,
+    /// Paid every morning from the second day: a fixed sum, and so much per dug cell (rent).
+    pub upkeep: (f64, f64),
+    /// Moving a unit to another cell costs this (the `move` command).
+    pub move_cost: f64,
+    /// The part of a unit's cost that comes back when it is removed (sold).
+    pub refund: f64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -189,6 +203,9 @@ pub struct PhaseDef {
     /// Chance per tick that a guest arrives, plus `per` times a global resource.
     pub arrive: f64,
     pub arrive_per: Option<(usize, f64)>,
+    /// The chance of a guest also rises by `k` times a layer's value at the entrance (the street
+    /// front: a lantern at the door draws passers-by): (layer, k).
+    pub draw: Vec<(usize, f64)>,
 }
 
 #[derive(Clone, Debug)]
@@ -273,6 +290,10 @@ pub struct UnitKind {
     pub locks: u32,
     /// It can be built only while these hold.
     pub when: Vec<Test>,
+    /// Guests cannot walk through its cell (a kitchen station, a shelf): they go round.
+    pub blocks: bool,
+    /// Cold storage: so much of cold ingredients (`cold` in an ingredient) it keeps chilled.
+    pub chills: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -305,6 +326,15 @@ pub struct ServiceDef {
     pub time: u32,
     /// Map emissions at the unit's cell when it starts: (map, amount, radius).
     pub emits: Vec<(usize, f64, u32)>,
+    /// On the player's menu (the `menu` command): the global that is 1 while it is, and whether
+    /// it starts on.
+    pub menu: Option<(usize, bool)>,
+    /// Offered only while these hold (at the unit's cell): a seasonal special.
+    pub when: Vec<Test>,
+    /// Not given to a guest for whom one of these holds (`unless need Tipsy atLeast 45`).
+    pub unless: Vec<Test>,
+    /// Other needs it changes: (need, amount added; negative takes away).
+    pub also: Vec<(usize, f64)>,
 }
 
 /// A test on a map at the guest's cell or on a global resource.
@@ -314,6 +344,8 @@ pub enum Test {
     Global(usize, Cmp, f64),
     /// The calendar's season is one of these (`if season winter spring`).
     Season(Vec<usize>),
+    /// A guest's need (`need Tipsy atLeast 45`): holds only where a guest is asked about.
+    Need(usize, Cmp, f64),
 }
 
 #[derive(Clone, Debug)]
@@ -343,6 +375,47 @@ pub struct GuestDef {
     pub tolerance: f64,
     /// Comes at most once in a game.
     pub once: bool,
+    /// Per need line: it applies only if this holds when the guest comes in.
+    pub needs_if: Vec<Option<Test>>,
+    /// The weight rises by `k` times a global: (global, k).
+    pub weight_per: Option<(usize, f64)>,
+    /// Services they prefer when a unit offers several for a need, and how much happier one makes them.
+    pub fond: Vec<usize>,
+    pub fond_mood: f64,
+    /// Coming back: leaving with a mood of at least `min` adds `gain` to the global; leaving with
+    /// at most `max` takes `loss` from it: (global, min, gain, max, loss).
+    pub regular: Option<(usize, f64, f64, f64, f64)>,
+    /// Per emission: it happens only while this holds (`map Noise out 1 if need Tipsy atLeast 45`).
+    pub emits_if: Vec<Option<Test>>,
+    /// A need eased every tick where a test holds: (need, amount, test).
+    pub eases: Vec<(usize, f64, Test)>,
+}
+
+/// How a ruleset scores the shop (`score value`): a sum of terms, worked out in a forecast.
+#[derive(Clone, Debug)]
+pub struct ScoreDef {
+    pub id: String,
+    pub name: String,
+    pub terms: Vec<ScoreTerm>,
+}
+
+#[derive(Clone, Debug)]
+pub enum ScoreTerm {
+    /// Per seat of every unit.
+    Seats(f64),
+    /// A layer's mean over the dug cells.
+    LayerMean(usize, f64),
+    /// A layer's value at the entrance.
+    Entrance(usize, f64),
+    /// Per unit where a combo holds.
+    Combo(usize, f64),
+    /// Per unit of these kinds.
+    Units(Vec<usize>, f64),
+    /// A global.
+    Global(usize, f64),
+    /// Expected guests a night, and expected takings a night.
+    Visitors(f64),
+    Income(f64),
 }
 
 /// A compiled ruleset.
@@ -369,6 +442,17 @@ pub struct Ruleset {
     pub craft: crate::craft::Craft,
     /// Recipes' `for` lines until the ailments are read: (recipe, file, [(ailment, line)]).
     pub(crate) craft_pending: Vec<crate::craft::PendingCures>,
+    /// Globals kept equal to a layer's mean, highest value or sum: (layer, global, how).
+    pub layer_totals: Vec<(usize, usize, Total)>,
+    pub scores: Vec<ScoreDef>,
+}
+
+/// How a layer is summed into a global (`total ShopAppeal mean` in a layer).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Total {
+    Mean,
+    Max,
+    Sum,
 }
 
 impl Ruleset {
@@ -462,9 +546,11 @@ pub fn load(all: &[(String, String)]) -> Result<Ruleset, Error> {
         "ailment",
         "guest",
         "combo",
+        "score",
         "market",
         "site",
         "staff",
+        "occasion",
         "workshop",
         "look",
         "idle",
@@ -482,6 +568,8 @@ pub fn load(all: &[(String, String)]) -> Result<Ruleset, Error> {
                 "recipe" => crate::craft::recipe(&mut rs, f, b)?,
                 "ailment" => crate::craft::ailment(&mut rs, f, b)?,
                 "combo" => combo(&mut rs, f, b)?,
+                "score" => crate::craft::score(&mut rs, f, b)?,
+                "occasion" => crate::craft::occasion(&mut rs, f, b)?,
                 "market" => crate::craft::market(&mut rs, f, b)?,
                 "site" => crate::craft::site(&mut rs, f, b)?,
                 "staff" => crate::craft::staff(&mut rs, f, b)?,
@@ -568,6 +656,13 @@ fn test(rs: &mut Ruleset, f: &str, l: &Line, i: usize) -> Result<Test, Error> {
     }
     let id = word(f, l, i + 1)?;
     let op = word(f, l, i + 2)?;
+    if what == "need" {
+        let n = rs
+            .need(id)
+            .ok_or_else(|| err(f, l, format!("there is no need {id:?}")))?;
+        let cmp = Cmp::parse(op).ok_or_else(|| err(f, l, format!("unknown comparison {op:?}")))?;
+        return Ok(Test::Need(n, cmp, number(f, l, i + 3)?));
+    }
     let cmp = Cmp::parse(op).ok_or_else(|| {
         err(
             f,
@@ -588,9 +683,22 @@ fn test(rs: &mut Ruleset, f: &str, l: &Line, i: usize) -> Result<Test, Error> {
         _ => Err(err(
             f,
             l,
-            format!("expected map, global or season, found {what:?}"),
+            format!("expected map, global, season or need, found {what:?}"),
         )),
     }
+}
+
+/// An emission and the test it may have.
+type EmissionIf = ((usize, f64, u32), Option<Test>);
+
+/// `map X out amount [radius r] [if <test>]` (the test, for guests only).
+fn emission_if(rs: &mut Ruleset, f: &str, l: &Line) -> Result<EmissionIf, Error> {
+    let e = emission(rs, f, l)?;
+    let t = match l.words.iter().position(|w| w == "if") {
+        Some(i) => Some(test(rs, f, l, i + 1)?),
+        None => None,
+    };
+    Ok((e, t))
 }
 
 /// `map X out amount [radius r]`.
@@ -635,6 +743,18 @@ fn layer(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
     }
     let m = rs.rules.declare_map(&b.name);
     for l in &b.lines {
+        // total ShopAppeal mean: a global kept equal to the layer's mean (or max, or sum)
+        if l.words[0] == "total" {
+            let g = global(&mut rs.rules, f, l, word(f, l, 1)?)?;
+            let how = match l.words.get(2).map(String::as_str) {
+                None | Some("mean") => Total::Mean,
+                Some("max") => Total::Max,
+                Some("sum") => Total::Sum,
+                Some(w) => return Err(err(f, l, format!("total is mean, max or sum, not {w:?}"))),
+            };
+            rs.layer_totals.push((m, g, how));
+            continue;
+        }
         if matches!(l.words[0].as_str(), "colour" | "color") {
             let c = format!("#{}", word(f, l, 1)?.trim_start_matches('#'));
             rs.layer_colours.push((b.name.clone(), c));
@@ -737,6 +857,7 @@ fn unit(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
     let mut stairs = false;
     let mut about = String::new();
     let (mut grows, mut locks, mut when) = (Vec::new(), 0, Vec::new());
+    let (mut blocks, mut chills) = (false, 0.0);
     for l in &b.lines {
         match l.words[0].as_str() {
             "stairs" => stairs = true,
@@ -756,6 +877,8 @@ fn unit(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
                 grows.push((x, n, seasons));
             }
             "locks" => locks = number(f, l, 1)?.max(0.0) as u32,
+            "blocks" => blocks = true,
+            "chills" => chills = number(f, l, 1)?.max(0.0),
             "if" => {
                 let t = test(rs, f, l, 1)?;
                 when.push(t);
@@ -800,6 +923,8 @@ fn unit(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
         grows,
         locks,
         when,
+        blocks,
+        chills,
     });
     Ok(())
 }
@@ -821,6 +946,7 @@ fn inn(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
         levels: 1,
         wall_cost: 4.0,
         door_cost: 8.0,
+        refund: 0.5,
         ..Default::default()
     };
     let mut endless = None;
@@ -873,6 +999,27 @@ fn inn(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
             }
             "wall" => d.wall_cost = number(f, l, 1)?,
             "door" => d.door_cost = number(f, l, 1)?,
+            // pricing 0.3 [ease Appeal 0.1]
+            "pricing" => {
+                d.pricing = number(f, l, 1)?.max(0.0);
+                if l.words.get(2).map(String::as_str) == Some("ease") {
+                    let id = word(f, l, 3)?;
+                    let m = rs
+                        .rules
+                        .map(id)
+                        .ok_or_else(|| err(f, l, format!("there is no layer {id:?}")))?;
+                    d.pricing_ease = Some((m, number(f, l, 4)?.max(0.0)));
+                }
+            }
+            // upkeep 40 [per-cell 2]
+            "upkeep" => {
+                d.upkeep.0 = number(f, l, 1)?.max(0.0);
+                if l.words.len() > 2 {
+                    d.upkeep.1 = number(f, l, 2)?.max(0.0);
+                }
+            }
+            "move" => d.move_cost = number(f, l, 1)?.max(0.0),
+            "refund" => d.refund = number(f, l, 1)?.clamp(0.0, 1.0),
             _ => return Err(unknown(f, b, l)),
         }
     }
@@ -922,6 +1069,15 @@ fn phase(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
                     p.arrive_per = Some((r, number(f, l, 4)?));
                 }
             }
+            // draw Curb 0.01: more guests as the layer rises at the entrance
+            "draw" => {
+                let id = word(f, l, 1)?;
+                let m = rs
+                    .rules
+                    .map(id)
+                    .ok_or_else(|| err(f, l, format!("there is no layer {id:?}")))?;
+                p.draw.push((m, number(f, l, 2)?));
+            }
             _ => return Err(unknown(f, b, l)),
         }
     }
@@ -940,10 +1096,35 @@ fn service(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
         price: 0.0,
         time: 1,
         emits: Vec::new(),
+        menu: None,
+        when: Vec::new(),
+        unless: Vec::new(),
+        also: Vec::new(),
     };
     for l in &b.lines {
         match l.words[0].as_str() {
             "name" => s.name = text(l),
+            // menu OnYakitori [off]
+            "menu" => {
+                let g = global(&mut rs.rules, f, l, word(f, l, 1)?)?;
+                s.menu = Some((g, l.words.get(2).map(String::as_str) != Some("off")));
+            }
+            "if" => {
+                let t = test(rs, f, l, 1)?;
+                s.when.push(t);
+            }
+            "unless" => {
+                let t = test(rs, f, l, 1)?;
+                s.unless.push(t);
+            }
+            // also Tipsy 20 / also Cold -30
+            "also" => {
+                let id = word(f, l, 1)?;
+                let n = rs
+                    .need(id)
+                    .ok_or_else(|| err(f, l, format!("there is no need {id:?}")))?;
+                s.also.push((n, number(f, l, 2)?));
+            }
             "at" => {
                 for id in &l.words[1..] {
                     s.units.push(
@@ -1022,6 +1203,13 @@ fn guest(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
         prescription: 0.0,
         tolerance: 1.0,
         once: false,
+        needs_if: Vec::new(),
+        weight_per: None,
+        fond: Vec::new(),
+        fond_mood: 0.0,
+        regular: None,
+        emits_if: Vec::new(),
+        eases: Vec::new(),
     };
     for l in &b.lines {
         match l.words[0].as_str() {
@@ -1038,7 +1226,47 @@ fn guest(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
             "prescription" => g.prescription = number(f, l, 1)?.clamp(0.0, 1.0),
             "tolerance" => g.tolerance = number(f, l, 1)?.max(0.0),
             "once" => g.once = true,
-            "weight" => g.weight = number(f, l, 1)?.max(0.0),
+            // weight 1 [per Regulars 0.5]
+            "weight" => {
+                g.weight = number(f, l, 1)?.max(0.0);
+                if l.words.get(2).map(String::as_str) == Some("per") {
+                    let r = global(&mut rs.rules, f, l, word(f, l, 3)?)?;
+                    g.weight_per = Some((r, number(f, l, 4)?));
+                }
+            }
+            // fond yakitori,karaage 0.05
+            "fond" => {
+                for id in word(f, l, 1)?.split(',').filter(|s| !s.is_empty()) {
+                    g.fond.push(
+                        rs.service(id)
+                            .ok_or_else(|| err(f, l, format!("there is no service {id:?}")))?,
+                    );
+                }
+                if l.words.len() > 2 {
+                    g.fond_mood = number(f, l, 2)?;
+                }
+            }
+            // regular Regulars 0.75 1 [0.35 1]
+            "regular" => {
+                let r = global(&mut rs.rules, f, l, word(f, l, 1)?)?;
+                let (min, gain) = (number(f, l, 2)?, number(f, l, 3)?);
+                let (max, loss) = if l.words.len() > 5 {
+                    (number(f, l, 4)?, number(f, l, 5)?)
+                } else {
+                    (-1.0, 0.0)
+                };
+                g.regular = Some((r, min, gain, max, loss));
+            }
+            // ease Cold 0.4 map Heat atLeast 2
+            "ease" => {
+                let id = word(f, l, 1)?;
+                let n = rs
+                    .need(id)
+                    .ok_or_else(|| err(f, l, format!("there is no need {id:?}")))?;
+                let amount = number(f, l, 2)?;
+                let t = test(rs, f, l, 3)?;
+                g.eases.push((n, amount, t));
+            }
             "purse" => g.purse = (number(f, l, 1)?, number(f, l, 2)?),
             "stay" => g.stay = (number(f, l, 1)? as u32, number(f, l, 2)? as u32),
             "patience" => g.patience = number(f, l, 1)?.max(1.0) as u32,
@@ -1047,12 +1275,16 @@ fn guest(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
                 let n = rs
                     .need(id)
                     .ok_or_else(|| err(f, l, format!("there is no need {id:?}")))?;
-                let start = if l.words.len() > 3 {
-                    number(f, l, 3)?
-                } else {
-                    0.0
-                };
+                // need Cold 0.3 40 [if season inverno]
+                let at_if = l.words.iter().position(|w| w == "if");
+                let words = at_if.unwrap_or(l.words.len());
+                let start = if words > 3 { number(f, l, 3)? } else { 0.0 };
                 g.needs.push((n, number(f, l, 2)?, start));
+                let t = match at_if {
+                    Some(i) => Some(test(rs, f, l, i + 1)?),
+                    None => None,
+                };
+                g.needs_if.push(t);
             }
             // dislike map Noise greater 6 0.02
             "dislike" => {
@@ -1068,7 +1300,11 @@ fn guest(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
                 let t = test(rs, f, l, 1)?;
                 g.when.push(t);
             }
-            "map" => g.emits.push(emission(rs, f, l)?),
+            "map" => {
+                let (e, t) = emission_if(rs, f, l)?;
+                g.emits.push(e);
+                g.emits_if.push(t);
+            }
             "model" => g.model = text(l),
             _ => return Err(unknown(f, b, l)),
         }
@@ -1395,6 +1631,8 @@ impl Ruleset {
                 "levels": self.inn.levels, "down": self.inn.down,
                 "endless": [self.inn.endless.0, self.inn.endless.1, self.inn.endless.2, self.inn.endless.3],
                 "wall": self.inn.wall_cost, "door": self.inn.door_cost,
+                "pricing": self.inn.pricing, "upkeep": [self.inn.upkeep.0, self.inn.upkeep.1],
+                "move": self.inn.move_cost, "refund": self.inn.refund,
             },
             "phases": self.phases.iter().map(|p| json!({
                 "id": p.id, "name": p.name, "length": p.length, "build": p.build, "open": p.open, "night": p.night,
@@ -1415,7 +1653,7 @@ impl Ruleset {
             })).collect::<Vec<_>>(),
             "units": self.units.iter().map(|u| json!({
                 "id": u.id, "name": u.name, "cost": u.cost, "seats": u.seats, "model": u.model,
-                "stairs": u.stairs, "text": u.text,
+                "stairs": u.stairs, "text": u.text, "blocks": u.blocks, "chills": u.chills,
                 "rooms": u.rooms.iter().map(|&r| self.rooms[r].id.clone()).collect::<Vec<_>>(),
                 "services": self.services.iter().filter(|s| s.units.contains(&self.unit(&u.id).unwrap()))
                     .map(|s| s.id.clone()).collect::<Vec<_>>(),
@@ -1423,8 +1661,20 @@ impl Ruleset {
             "needs": self.needs.iter().map(|n| json!({ "id": n.id, "name": n.name, "urgent": n.urgent, "max": n.max })).collect::<Vec<_>>(),
             "services": self.services.iter().map(|s| json!({
                 "id": s.id, "name": s.name, "need": self.needs[s.need].id, "price": s.price, "time": s.time,
+                "relief": s.relief,
+                "units": s.units.iter().map(|&u| self.units[u].id.clone()).collect::<Vec<_>>(),
+                "menu": s.menu.map(|(g, on)| json!({ "global": res(g), "on": on })),
+                "takes": s.takes.iter().map(|t| json!({ "resource": res(t.resource), "amount": t.amount })).collect::<Vec<_>>(),
+                "also": s.also.iter().map(|&(n, v)| json!([self.needs[n].id, v])).collect::<Vec<_>>(),
+                "seasonal": !s.when.is_empty(), "limited": !s.unless.is_empty(),
             })).collect::<Vec<_>>(),
-            "guests": self.guests.iter().map(|g| json!({ "id": g.id, "name": g.name, "model": g.model })).collect::<Vec<_>>(),
+            "guests": self.guests.iter().map(|g| json!({
+                "id": g.id, "name": g.name, "model": g.model,
+                "fond": g.fond.iter().map(|&s| self.services[s].id.clone()).collect::<Vec<_>>(),
+                "purse": [g.purse.0, g.purse.1],
+                "needs": g.needs.iter().map(|&(n, _, _)| self.needs[n].id.clone()).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "scores": self.scores.iter().map(|x| json!({ "id": x.id, "name": x.name })).collect::<Vec<_>>(),
             "combos": self.combos.iter().map(|c| json!({
                 "id": c.id, "name": c.name, "text": c.text,
                 "at": c.units.iter().map(|&u| self.units[u].id.clone()).collect::<Vec<_>>(),

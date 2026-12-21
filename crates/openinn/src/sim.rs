@@ -13,8 +13,11 @@ use openidle::{Num, World};
 
 use crate::script::{FeedEvent, Lockable, Ruleset, Test};
 
+#[path = "tycoon.rs"]
+mod tycoon;
 #[path = "workshop.rs"]
 mod workshop;
+pub use tycoon::{CrewView, Forecast, MenuView};
 pub use workshop::{
     efficacy, Fault, LotView, MarketView, OfferView, Preview, ShopStats, ShopView, SiteView,
 };
@@ -137,9 +140,7 @@ pub enum Command {
         finish: String,
     },
     /// Give the inn a name of the player's own.
-    Rename {
-        name: String,
-    },
+    Rename { name: String },
     /// Take a unit away; half its cost comes back.
     Remove {
         x: usize,
@@ -167,19 +168,13 @@ pub enum Command {
     },
     /// A command for the inn's incremental layer (its OpenIdle game): buy a generator or an
     /// upgrade, use an action, take a prestige (`{"cmd": "buy", "id": "Peddler"}`).
-    Idle {
-        cmd: openidle::Command,
-    },
+    Idle { cmd: openidle::Command },
     /// Time passing outside the night (the day, a pause, time away): the incremental layer runs
     /// on, the inn does not. In milliseconds, so that waits add up exactly.
-    Wait {
-        ms: u64,
-    },
+    Wait { ms: u64 },
     /// Time the player was away: a wait, but the inn's money it brings is capped by the bridge's
     /// `away` expression (what the ledger has bought), as it stands when the player comes back.
-    Away {
-        ms: u64,
-    },
+    Away { ms: u64 },
     /// A whole building at once, free: only as a game's first command (an imported plan).
     Plan {
         cells: Vec<PlanCell>,
@@ -191,13 +186,9 @@ pub enum Command {
     /// End a phase that waits for the player.
     Next,
     /// Run a timed phase on for some ticks.
-    Tick {
-        n: u32,
-    },
+    Tick { n: u32 },
     /// Show a guest the door, without a review.
-    Eject {
-        guest: u32,
-    },
+    Eject { guest: u32 },
     /// Buy an ingredient at a market (the workshop's blocks).
     Buy {
         market: String,
@@ -237,20 +228,40 @@ pub enum Command {
         price: Option<f64>,
     },
     /// Throw a lot away.
-    Discard {
-        lot: u32,
-    },
+    Discard { lot: u32 },
     /// Test a lot for false goods (it takes work time).
-    Assay {
-        lot: u32,
-    },
+    Assay { lot: u32 },
     /// Take on, or let go, one of a kind of staff.
-    Hire {
-        staff: String,
-    },
+    Hire { staff: String },
     Dismiss {
         staff: String,
+        /// A crew member to let go (the newest of the kind if not given).
+        #[serde(default)]
+        member: Option<u32>,
     },
+    /// Put a service on the menu or take it off, and set its price (a service with `menu`).
+    Menu {
+        service: String,
+        #[serde(default)]
+        on: Option<bool>,
+        #[serde(default)]
+        price: Option<f64>,
+    },
+    /// Move a unit to another dug cell (in a building phase), keeping how it is turned.
+    Move {
+        x: usize,
+        y: usize,
+        #[serde(default)]
+        z: usize,
+        tx: usize,
+        ty: usize,
+        #[serde(default)]
+        tz: usize,
+    },
+    /// Train a crew member a level (in a building phase).
+    Train { member: u32 },
+    /// Put a crew member on the night's shift, or give them the night off (in a building phase).
+    Shift { member: u32, on: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -284,6 +295,27 @@ pub enum Event {
         kind: String,
         mood: f64,
         why: String,
+        /// Where they were, what they spent, and the layer that cost them the most mood (if any).
+        x: usize,
+        y: usize,
+        z: usize,
+        spent: f64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cause: Option<String>,
+    },
+    /// A guest was not served a service its `unless` forbids (no more alcohol for the visibly
+    /// drunk): said once per guest.
+    Refuse {
+        guest: u32,
+        service: String,
+    },
+    /// The morning's rent and running costs.
+    Upkeep {
+        amount: f64,
+    },
+    /// An occasion: today is not like the others.
+    Occasion {
+        occasion: String,
     },
     Over {
         money: f64,
@@ -318,6 +350,11 @@ pub enum Event {
         staff: String,
         count: f64,
         why: String,
+        /// A crew member: who.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        member: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
     Bought {
         market: String,
@@ -422,6 +459,13 @@ struct Guest {
     /// The ailment they came in with, and the recipe their physician prescribed.
     ailment: Option<usize>,
     asks: Option<usize>,
+    /// Each need's growth per tick for this guest (a need whose `if` failed does not grow).
+    grow: Vec<f64>,
+    /// Refused something already (said once).
+    refused: bool,
+    /// Mood lost to each dislike, for the review's cause.
+    gloom: Vec<f64>,
+    spent: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -482,6 +526,8 @@ pub struct Game {
     pub runs: u32,
     /// The workshop: stock, markets, staff (empty without workshop blocks).
     shop: workshop::Shop,
+    /// Menus, crew, occasions, stock bridged to globals (see tycoon.rs).
+    ty: tycoon::Ty,
 }
 
 const NONE: usize = usize::MAX;
@@ -565,8 +611,10 @@ impl Game {
             },
             runs: 0,
             shop: workshop::Shop::default(),
+            ty: tycoon::Ty::default(),
         };
         g.shop_init();
+        g.ty_init();
         let start = g.rs.inn.start.clone();
         for (r, v) in start {
             g.gb.accounts[0][r] = v;
@@ -876,7 +924,7 @@ impl Game {
 
     /// A service's price now.
     pub fn price(&self, s: usize) -> f64 {
-        (self.rs.services[s].price * self.fx.price[s] * 100.0).round() / 100.0
+        (self.base_price(s) * self.fx.price[s] * 100.0).round() / 100.0
     }
 
     /// The combos that hold for a unit now.
@@ -899,7 +947,7 @@ impl Game {
             .active(u)
             .map(|c| self.scaled(c, self.rs.combos[c].price))
             .product();
-        (self.rs.services[s].price * self.fx.price[s] * k * 100.0).round() / 100.0
+        (self.base_price(s) * self.fx.price[s] * k * 100.0).round() / 100.0
     }
 
     /// Works out again which combos each unit's furniture and room allow.
@@ -975,6 +1023,15 @@ impl Game {
             Test::Map(m, cmp, v) => cmp.test(self.gb.maps[m][self.place[cell]], v),
             Test::Global(r, cmp, v) => cmp.test(self.global(r), v),
             Test::Season(ref list) => self.test_season(list),
+            Test::Need(..) => false,
+        }
+    }
+
+    /// A test about a guest: their needs, or the place and the inn as [`Game::test`].
+    fn test_guest(&self, t: &Test, cell: usize, g: &Guest) -> bool {
+        match *t {
+            Test::Need(n, cmp, v) => cmp.test(g.needs[n], v),
+            _ => self.test(t, cell),
         }
     }
 
@@ -1187,7 +1244,7 @@ impl Game {
                 self.gb.units[u].alive = false;
                 self.unit_at[cell] = None;
                 let m = self.rs.inn.money;
-                self.gb.accounts[0][m] += self.rs.units[k].cost / 2.0;
+                self.gb.accounts[0][m] += self.rs.units[k].cost * self.rs.inn.refund;
                 self.refresh_combos();
             }
             Command::Wall {
@@ -1268,7 +1325,8 @@ impl Game {
                     return Err("this phase waits for you: use next".into());
                 }
                 for _ in 0..*n {
-                    if self.over {
+                    // Not past the end of the phase: a phase that waits for the player stops it.
+                    if self.over || self.rs.phases[self.phase].length == 0 {
                         break;
                     }
                     self.tick();
@@ -1302,9 +1360,36 @@ impl Game {
             Command::Dispense { guest, lot, price } => self.cmd_dispense(*guest, *lot, *price)?,
             Command::Discard { lot } => self.cmd_discard(*lot)?,
             Command::Assay { lot } => self.cmd_assay(*lot)?,
-            Command::Hire { staff } => self.cmd_hire(staff, true)?,
-            Command::Dismiss { staff } => self.cmd_hire(staff, false)?,
+            Command::Hire { staff } => self.cmd_hire(staff, true, None)?,
+            Command::Dismiss { staff, member } => self.cmd_hire(staff, false, *member)?,
+            Command::Menu { service, on, price } => self.cmd_menu(service, *on, *price)?,
+            Command::Move {
+                x,
+                y,
+                z,
+                tx,
+                ty,
+                tz,
+            } => {
+                if !build {
+                    return Err("you can only move things while the doors are shut".into());
+                }
+                self.cmd_move((*x, *y, *z), (*tx, *ty, *tz))?;
+            }
+            Command::Train { member } => {
+                if !build {
+                    return Err("training happens while the doors are shut".into());
+                }
+                self.cmd_train(*member)?;
+            }
+            Command::Shift { member, on } => {
+                if !build {
+                    return Err("shifts are set while the doors are shut".into());
+                }
+                self.cmd_shift(*member, *on)?;
+            }
         }
+        self.ty_sync();
         // Waits in a row are one wait (they add up exactly).
         match (&c, self.commands.last_mut()) {
             (Command::Wait { ms }, Some(Command::Wait { ms: before })) => *before += ms,
@@ -1326,8 +1411,10 @@ impl Game {
             day: self.day,
         });
         if self.phase == 0 {
+            self.upkeep();
             self.morning();
         }
+        self.ty_work(false);
     }
 
     fn next_phase(&mut self) {
@@ -1366,6 +1453,7 @@ impl Game {
 
     fn tick(&mut self) {
         let ph = self.rs.phases[self.phase].clone();
+        self.ty_work(ph.open);
         if ph.open {
             self.arrivals(&ph);
             self.move_guests();
@@ -1385,6 +1473,7 @@ impl Game {
             }
         }
         step(&self.rs.rules, &self.graph, &mut self.gb);
+        self.ty_sync();
         if let Some(b) = &self.rs.idle {
             let ms = (b.tick * 1000.0).round() as u64;
             self.idle_time(ms);
@@ -1403,7 +1492,11 @@ impl Game {
         if let Some((r, per)) = ph.arrive_per {
             chance += per * self.global(r).max(0.0);
         }
-        chance *= self.fx.arrive;
+        let entrance = self.entrance();
+        for &(m, k) in &ph.draw {
+            chance += k * self.gb.maps[m][self.place[entrance]].max(0.0);
+        }
+        chance *= self.fx.arrive * self.ty.arrive;
         if self.rand() >= chance {
             return;
         }
@@ -1417,14 +1510,14 @@ impl Game {
                     && (!self.shop_active() || self.may_come(k))
             })
             .collect();
-        let total: f64 = ok.iter().map(|&k| self.rs.guests[k].weight).sum();
+        let total: f64 = ok.iter().map(|&k| self.guest_weight(k)).sum();
         if total <= 0.0 {
             return;
         }
         let mut pick = self.rand() * total;
         let mut kind = ok[ok.len() - 1];
         for &k in &ok {
-            pick -= self.rs.guests[k].weight;
+            pick -= self.guest_weight(k);
             if pick < 0.0 {
                 kind = k;
                 break;
@@ -1432,8 +1525,15 @@ impl Game {
         }
         let def = self.rs.guests[kind].clone();
         let mut needs = vec![0.0; self.rs.needs.len()];
-        for &(n, _, start) in &def.needs {
+        let mut grow = vec![0.0; self.rs.needs.len()];
+        for (i, &(n, g, start)) in def.needs.iter().enumerate() {
+            if let Some(Some(t)) = def.needs_if.get(i) {
+                if !self.test(t, entrance) {
+                    continue;
+                }
+            }
             needs[n] = start;
+            grow[n] = g;
         }
         let purse = self.between(def.purse.0, def.purse.1).round();
         let stay = self
@@ -1454,6 +1554,10 @@ impl Game {
             busy: None,
             ailment: None,
             asks: None,
+            grow,
+            refused: false,
+            gloom: vec![0.0; def.dislikes.len()],
+            spent: 0.0,
         };
         if self.shop_active() {
             self.on_arrival(&mut guest);
@@ -1468,10 +1572,11 @@ impl Game {
     }
 
     /// The nearest cell (breadth first, from `from`) with a unit that can give a service for
-    /// `need` now: a free seat, its stock, and a price the guest can pay. Returns the first step
-    /// towards it, the unit and the service.
-    /// Guests walk the GlassBox graph: through open edges and doors, and up and down stairs.
-    fn find(&self, from: usize, need: usize, purse: f64) -> Option<(usize, usize, usize)> {
+    /// `need` now to guest `gi`: a free seat, its stock, a price the guest can pay, on the menu,
+    /// in season and not refused them. Returns the first step towards it, the unit and the service.
+    /// Guests walk the GlassBox graph: through open edges and doors, and up and down stairs, but
+    /// not through cells whose unit `blocks`.
+    fn find(&self, from: usize, need: usize, gi: usize) -> Option<(usize, usize, usize)> {
         let start = self.place[from];
         let mut prev = vec![NONE; self.graph.len()];
         let mut q = VecDeque::from([start]);
@@ -1479,12 +1584,15 @@ impl Game {
         while let Some(p) = q.pop_front() {
             let c = self.cell_of[p];
             if let Some(u) = self.unit_at[c] {
-                if let Some(s) = self.offer(u, need, purse) {
+                if let Some(s) = self.offer(u, need, gi) {
                     let mut step = p;
                     while prev[step] != start && step != start {
                         step = prev[step];
                     }
                     return Some((self.cell_of[step], u, s));
+                }
+                if p != start && self.gb.units[u].alive && self.rs.units[self.unit_kind[u]].blocks {
+                    continue;
                 }
             }
             for &n in &self.graph[p] {
@@ -1497,19 +1605,35 @@ impl Game {
         None
     }
 
-    fn offer(&self, u: usize, need: usize, purse: f64) -> Option<usize> {
+    /// Whether a service can be given at a unit to a guest now (its seat aside).
+    fn can_give(&self, u: usize, s: usize, g: &Guest) -> bool {
+        let sv = &self.rs.services[s];
+        let cell = self.unit_cell[u];
+        sv.units.contains(&self.unit_kind[u])
+            && self.on_menu(s)
+            && self.unit_price(u, s) <= g.purse
+            && sv.when.iter().all(|t| self.test(t, cell))
+            && !sv.unless.iter().any(|t| self.test_guest(t, cell, g))
+            && sv
+                .takes
+                .iter()
+                .all(|t| self.held(u, t.resource) + 1e-9 >= t.amount)
+    }
+
+    /// The service a unit gives a guest for a need: one they are fond of first, then the first
+    /// listed.
+    fn offer(&self, u: usize, need: usize, gi: usize) -> Option<usize> {
         let k = self.unit_kind[u];
         if !self.gb.units[u].alive || self.seated[u] >= self.rs.units[k].seats {
             return None;
         }
-        self.rs.services.iter().enumerate().position(|(i, s)| {
-            s.need == need
-                && s.units.contains(&k)
-                && self.unit_price(u, i) <= purse
-                && s.takes
-                    .iter()
-                    .all(|t| self.held(u, t.resource) + 1e-9 >= t.amount)
-        })
+        let g = &self.guests[gi];
+        let fond = &self.rs.guests[g.kind].fond;
+        let ok = |i: usize| self.rs.services[i].need == need && self.can_give(u, i, g);
+        fond.iter()
+            .copied()
+            .find(|&i| ok(i))
+            .or_else(|| (0..self.rs.services.len()).find(|&i| ok(i)))
     }
 
     fn held(&self, u: usize, r: usize) -> f64 {
@@ -1542,11 +1666,18 @@ impl Game {
         {
             let g = &mut self.guests[i];
             g.age += 1;
-            for &(n, grow, _) in &def.needs {
-                g.needs[n] = (g.needs[n] + grow).min(self.rs.needs[n].max);
+            for n in 0..g.needs.len() {
+                if g.grow[n] != 0.0 {
+                    g.needs[n] = (g.needs[n] + g.grow[n]).clamp(0.0, self.rs.needs[n].max);
+                }
             }
         }
-        for &(m, amount, radius) in &def.emits {
+        for (e, &(m, amount, radius)) in def.emits.iter().enumerate() {
+            if let Some(Some(t)) = def.emits_if.get(e) {
+                if !self.test_guest(t, cell, &self.guests[i]) {
+                    continue;
+                }
+            }
             emit(
                 &self.graph,
                 &mut self.gb.maps[m],
@@ -1555,10 +1686,19 @@ impl Game {
                 radius,
             );
         }
+        for (n, amount, t) in &def.eases {
+            if self.test_guest(t, cell, &self.guests[i]) {
+                let g = &mut self.guests[i];
+                g.needs[*n] = (g.needs[*n] - amount).max(0.0);
+            }
+        }
         let mut gloom = 0.0;
-        for (t, amount) in &def.dislikes {
-            if self.test(t, cell) {
+        for (d, (t, amount)) in def.dislikes.iter().enumerate() {
+            if self.test_guest(t, cell, &self.guests[i]) {
                 gloom += amount;
+                if *amount > 0.0 {
+                    self.guests[i].gloom[d] += amount;
+                }
             }
         }
         self.guests[i].mood = (self.guests[i].mood - gloom).clamp(0.0, 1.0);
@@ -1587,9 +1727,16 @@ impl Game {
                 relief *= self.scaled(c, self.rs.combos[c].relief);
                 mood += self.rs.combos[c].mood * self.fx.combo[c];
             }
+            mood += self.price_mood(u, s);
+            if def.fond.contains(&s) {
+                mood += def.fond_mood;
+            }
             let sv = &self.rs.services[s];
             let g = &mut self.guests[i];
             g.needs[sv.need] = (g.needs[sv.need] - sv.relief * relief).max(0.0);
+            for &(n, d) in &sv.also {
+                g.needs[n] = (g.needs[n] + d).clamp(0.0, self.rs.needs[n].max);
+            }
             g.mood = (g.mood + mood).clamp(0.0, 1.0);
             g.busy = None;
             self.seated[u] = self.seated[u].saturating_sub(1);
@@ -1611,7 +1758,19 @@ impl Game {
             self.guests[i].waiting = 0;
             return true;
         };
-        match self.find(cell, need, self.guests[i].purse) {
+        if !self.guests[i].refused {
+            let g = &self.guests[i];
+            if let Some(s) = self.rs.services.iter().position(|sv| {
+                sv.need == need && sv.unless.iter().any(|t| self.test_guest(t, cell, g))
+            }) {
+                self.guests[i].refused = true;
+                self.events.push(Event::Refuse {
+                    guest: self.guests[i].id,
+                    service: self.rs.services[s].id.clone(),
+                });
+            }
+        }
+        match self.find(cell, need, i) {
             Some((step, u, s)) if step == cell => {
                 let sv = self.rs.services[s].clone();
                 let price = self.unit_price(u, s);
@@ -1647,6 +1806,7 @@ impl Game {
                 let (x, y, z) = self.xyz(cell);
                 let g = &mut self.guests[i];
                 g.purse -= price;
+                g.spent += price;
                 g.waiting = 0;
                 g.busy = Some((u, time, s));
                 self.events.push(Event::Serve {
@@ -1687,6 +1847,13 @@ impl Game {
         if review {
             let rep = self.rs.inn.reputation;
             self.gb.accounts[0][rep] += (g.mood - 0.5) * 2.0 * self.rs.inn.review;
+            if let Some((r, min, gain, max, loss)) = self.rs.guests[g.kind].regular {
+                if g.mood >= min {
+                    self.gb.accounts[0][r] += gain;
+                } else if g.mood <= max {
+                    self.gb.accounts[0][r] = (self.gb.accounts[0][r] - loss).max(0.0);
+                }
+            }
             if g.mood >= 0.5 {
                 self.stats.happy += 1;
                 self.feed(FeedEvent::Happy, 1.0);
@@ -1695,11 +1862,30 @@ impl Game {
                 self.feed(FeedEvent::Angry, 1.0);
             }
         }
+        let (x, y, z) = self.xyz(g.cell);
+        let def = &self.rs.guests[g.kind];
+        let cause = g
+            .gloom
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| **v >= 0.05)
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(d, _)| match def.dislikes[d].0 {
+                Test::Map(m, ..) => self.rs.rules.maps[m].id.clone(),
+                Test::Global(r, ..) => self.rs.rules.resources[r].id.clone(),
+                Test::Need(n, ..) => self.rs.needs[n].id.clone(),
+                Test::Season(_) => "season".into(),
+            });
         self.events.push(Event::Leave {
             guest: g.id,
-            kind: self.rs.guests[g.kind].id.clone(),
+            kind: def.id.clone(),
             mood: (g.mood * 100.0).round() / 100.0,
             why: why.to_string(),
+            x,
+            y,
+            z,
+            spent: (g.spent * 100.0).round() / 100.0,
+            cause,
         });
     }
 
@@ -1824,6 +2010,7 @@ impl Game {
             grid: [self.width, self.height, self.levels],
             stats: self.stats.clone(),
             shop: self.shop_view(),
+            menu: self.menu_view(),
         }
     }
 
@@ -1996,6 +2183,9 @@ pub struct Snapshot {
     /// The workshop: date, stock, markets, sites, staff (rulesets with workshop blocks only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shop: Option<ShopView>,
+    /// The menu: each service with a `menu` line, on or off, at its price.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub menu: Vec<MenuView>,
 }
 
 #[derive(Clone, Debug, Serialize)]

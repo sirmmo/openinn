@@ -19,10 +19,10 @@ mod sim;
 pub use glassbox::Error;
 pub use script::{
     load, load_dir, ComboDef, FinishDef, GuestDef, InnDef, NeedDef, PhaseDef, RoomDef, Ruleset,
-    ServiceDef, UnitKind, HOST_KINDS,
+    ScoreDef, ScoreTerm, ServiceDef, Total, UnitKind, HOST_KINDS,
 };
 pub use sim::{
-    efficacy, CellView, Command, Event, Fault, Game, GuestView, LotView, MarketView, Mode,
-    OfferView, PlanAt, PlanCell, PlanWall, Preview, ShopStats, ShopView, Side, SiteView, Snapshot,
-    Stats, UnitView, WallView,
+    efficacy, CellView, Command, CrewView, Event, Fault, Forecast, Game, GuestView, LotView,
+    MarketView, MenuView, Mode, OfferView, PlanAt, PlanCell, PlanWall, Preview, ShopStats,
+    ShopView, Side, SiteView, Snapshot, Stats, UnitView, WallView,
 };

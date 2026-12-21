@@ -23,6 +23,9 @@
 //!   cannot be made now if it cannot (the workshop's blocks; answers `{preview}`).
 //! * `assess` `{guest, lot}`: how well a lot would answer a guest's ailment, and the harm it would
 //!   do them (answers `{efficacy, harm}`).
+//! * `forecast` `{command?}`: the shop as it would be with the command applied (a placement:
+//!   `build`, `move`, `remove`...), its layers settled, with its score, expected guests and
+//!   takings (answers `{forecast}`); nothing changes.
 //! * `export`: the building as a watabou Dwellings JSON document (answers `{dwellings}`).
 //! * `import` `{dwellings, mode?}`: a Dwellings document as a plan for a new game of the started
 //!   ruleset (answers `{plan, warnings}`: start a game with `commands: [plan]`).
@@ -116,6 +119,18 @@ pub fn handle(req: &Value) -> Result<Value, String> {
                     Ok(json!({ "view": game.snapshot(), "events": events }))
                 }
                 "view" => Ok(json!({ "view": game.snapshot() })),
+                // The shop as it would be with a command applied (or as it is), its layers
+                // settled: a placement's effect before it is made. Nothing changes.
+                "forecast" => {
+                    let c: Option<Command> = match req.get("command").filter(|c| !c.is_null()) {
+                        Some(c) => Some(
+                            serde_json::from_value(c.clone())
+                                .map_err(|e| format!("command: {e}"))?,
+                        ),
+                        None => None,
+                    };
+                    Ok(json!({ "forecast": game.forecast(c)? }))
+                }
                 "fingerprint" => Ok(json!({ "fingerprint": game.fingerprint() })),
                 // What a preparation would make, without making it (the workshop's blocks).
                 "preview" => {

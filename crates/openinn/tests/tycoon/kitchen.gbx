@@ -1,0 +1,17 @@
+# The grill cooks skewers from chicken while the doors are open and someone has hands free.
+unitRule cook
+    appliesTo grill
+    rate 2
+    global Open atLeast 1
+    global Skewers less 6
+    global Hands in 1
+    global Chicken in 1
+    global Skewers out 2
+    map Heat out 3 radius 1
+end
+
+unitRule glow
+    appliesTo lantern
+    map Appeal out 1 radius 1
+    map Curb out 2 radius 1
+end

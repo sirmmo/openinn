@@ -116,9 +116,13 @@ pub(crate) struct Shop {
 pub struct Fault {
     pub lot: u32,
     pub item: String,
-    /// `false`, `spoiled` or `unlocked`.
+    /// `false`, `spoiled`, `unlocked`, `warm` (a cold lot out of cold storage), `exit` (a seat
+    /// with its way out blocked) or a layer's name (`Dirt`: a cell above the inspection's limit).
     pub fault: String,
     pub fine: f64,
+    /// Where (for faults of a place).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<[usize; 3]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -147,6 +151,9 @@ pub struct LotView {
     pub price: f64,
     pub approved: bool,
     pub parts: Vec<(String, f64)>,
+    /// A cold ingredient: whether cold storage holds it (null for others).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chilled: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -193,6 +200,15 @@ pub struct ShopView {
     pub errands: u32,
     pub stats: ShopStats,
     pub value: f64,
+    /// Crew members (staff with `crew`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub crew: Vec<super::CrewView>,
+    /// Today's occasions.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub occasions: Vec<String>,
+    /// Cold storage: how much it holds, and how much of the cold stock is in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chill: Option<(f64, f64)>,
 }
 
 /// What `prepare` would make, worked out without making it (the `preview` op).
@@ -339,7 +355,7 @@ impl Game {
 
     /// Gathered or grown goods join a lot of the same thing from the same place (their ages
     /// averaged), or start one.
-    fn add_produce(&mut self, x: usize, qty: f64, from: &str) {
+    pub(super) fn add_produce(&mut self, x: usize, qty: f64, from: &str) {
         if qty <= 0.0 {
             return;
         }
@@ -377,9 +393,16 @@ impl Game {
         self.shop.errands = 0;
         if !first {
             let mut spoiled = Vec::new();
-            for l in &mut self.shop.lots {
+            let chilled = self.chilled_lots();
+            for (i, l) in self.shop.lots.iter_mut().enumerate() {
+                let was = l.spoiled();
                 l.age += 1;
-                if l.keeps > 0 && l.age == l.keeps + 1 {
+                if let What::Ingredient(x) = l.what {
+                    if let (Some(extra), false) = (self.rs.craft.ingredients[x].cold, chilled[i]) {
+                        l.age += extra;
+                    }
+                }
+                if !was && l.spoiled() {
                     spoiled.push(l.id);
                 }
             }
@@ -437,6 +460,9 @@ impl Game {
         let mut hours = 0.0;
         for s in 0..self.rs.craft.staff.len() {
             let def = self.rs.craft.staff[s].clone();
+            if def.crew.is_some() {
+                continue;
+            }
             let mut n = self.global(def.global).max(0.0).round();
             while n > 0.0 && self.money() + 1e-9 < def.wage * n {
                 n -= 1.0;
@@ -444,12 +470,16 @@ impl Game {
                     staff: def.id.clone(),
                     count: n,
                     why: "unpaid".into(),
+                    member: None,
+                    name: None,
                 });
             }
             self.gb.accounts[0][def.global] = n;
             self.add_money(-def.wage * n);
             hours += def.time * n;
         }
+        hours += self.crew_morning();
+        self.occasions_morning();
         if let Some(w) = self.rs.craft.workshop.clone() {
             self.gb.accounts[0][w.time] = w.hours + hours;
             if let Some(g) = w.year {
@@ -462,7 +492,8 @@ impl Game {
                 self.rs.craft.inspections[x].every,
                 self.rs.craft.inspections[x].first,
             );
-            if every > 0.0 && self.day >= first && self.rand() < 1.0 / every {
+            let fixed = self.rs.craft.inspections[x].days.contains(&self.day);
+            if fixed || (every > 0.0 && self.day >= first && self.rand() < 1.0 / every) {
                 self.inspect(x, "visit", None);
             }
         }
@@ -643,12 +674,20 @@ impl Game {
         Ok(())
     }
 
-    pub(super) fn cmd_hire(&mut self, staff: &str, hire: bool) -> Result<(), String> {
+    pub(super) fn cmd_hire(
+        &mut self,
+        staff: &str,
+        hire: bool,
+        member: Option<u32>,
+    ) -> Result<(), String> {
         let s = self
             .craft()
             .staff_kind(staff)
             .ok_or_else(|| format!("there is no staff {staff:?}"))?;
         let def = self.rs.craft.staff[s].clone();
+        if def.crew.is_some() {
+            return self.crew_hire(s, hire, member);
+        }
         let n = self.global(def.global).max(0.0).round();
         if hire {
             if !self.all_hold(&def.when) {
@@ -674,6 +713,8 @@ impl Game {
             staff: def.id,
             count: self.global(def.global),
             why: if hire { "hired" } else { "dismissed" }.into(),
+            member: None,
+            name: None,
         });
         Ok(())
     }
@@ -1002,6 +1043,7 @@ impl Game {
                         item: item.clone(),
                         fault: "false".into(),
                         fine: def_x.fine_false,
+                        at: None,
                     });
                 }
                 if spoiled {
@@ -1010,6 +1052,7 @@ impl Game {
                         item,
                         fault: "spoiled".into(),
                         fine: def_x.fine_spoiled,
+                        at: None,
                     });
                 }
             }
@@ -1248,6 +1291,7 @@ impl Game {
                     item,
                     fault: "false".into(),
                     fine: def.fine_false,
+                    at: None,
                 });
                 taken.push(l.id);
             } else if l.spoiled() && l.age > l.keeps + 1 {
@@ -1256,6 +1300,7 @@ impl Game {
                     item,
                     fault: "spoiled".into(),
                     fine: def.fine_spoiled,
+                    at: None,
                 });
                 taken.push(l.id);
             }
@@ -1277,8 +1322,12 @@ impl Game {
                     item,
                     fault: "unlocked".into(),
                     fine: def.fine_unlocked,
+                    at: None,
                 });
             }
+        }
+        if only.is_none() {
+            faults.extend(self.place_faults(x));
         }
         let fine: f64 = faults.iter().map(|f| f.fine).sum::<f64>() + 0.0;
         let rep = if faults.is_empty() {
@@ -1405,11 +1454,13 @@ impl Game {
             ),
             None => (String::new(), String::new(), 0),
         };
+        let chilled = self.chilled_lots();
         let lots = self
             .shop
             .lots
             .iter()
-            .map(|l| {
+            .enumerate()
+            .map(|(li, l)| {
                 let (q, v, tox, pot, price, recipe, name) = self.dose(l);
                 let (kind, item, technique, approved, parts) = match &l.what {
                     What::Ingredient(x) => (
@@ -1452,6 +1503,12 @@ impl Game {
                     price,
                     approved,
                     parts,
+                    chilled: match &l.what {
+                        What::Ingredient(x) if c.ingredients[*x].cold.is_some() => {
+                            Some(chilled[li])
+                        }
+                        _ => None,
+                    },
                 }
             })
             .collect();
@@ -1520,6 +1577,14 @@ impl Game {
             errands: self.shop.errands,
             stats: self.shop.stats.clone(),
             value,
+            crew: self.crew_view(),
+            occasions: self
+                .ty
+                .today
+                .iter()
+                .map(|&o| c.occasions[o].id.clone())
+                .collect(),
+            chill: self.chill_view(),
         })
     }
 }

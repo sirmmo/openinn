@@ -76,6 +76,12 @@ pub struct IngredientDef {
     pub price: f64,
     pub refs: Vec<RefDef>,
     pub text: String,
+    /// A global kept equal to the sound stock of it (`global Chicken`): GlassBox rules and
+    /// services use it, and what they take comes out of the lots, oldest first.
+    pub global: Option<usize>,
+    /// Kept cold (`cold 3`): each morning a lot not held by cold storage (units with `chills`)
+    /// ages this many days more.
+    pub cold: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -205,6 +211,60 @@ pub struct StaffDef {
     pub time: f64,
     pub when: Vec<Test>,
     pub text: String,
+    /// Individual hands (`crew`), each with a skill, tiredness and a shift.
+    pub crew: Option<CrewDef>,
+}
+
+/// Staff as people (`crew` in a staff block): each hand has a name, a skill from 1 to 5,
+/// tiredness from 0 to 100 and is on the night's shift or off.
+#[derive(Clone, Debug)]
+pub struct CrewDef {
+    /// A new hand's skill, between these.
+    pub skill: (u32, u32),
+    /// Training one a level costs this, times the level reached.
+    pub train: f64,
+    /// While the doors are open, each global is set every tick to the sum over the hands on
+    /// shift of skill × per × (1 − tiredness / 200): their work this tick.
+    pub work: Vec<(usize, f64)>,
+    /// Tiredness gained per tick on an open shift, and lost every morning (twice and a half as
+    /// much after a night off).
+    pub tire: f64,
+    pub rest: f64,
+    pub names: Vec<String>,
+    /// Hands there from the start, free (the owner).
+    pub start: u32,
+}
+
+/// A fine an inspection gives per cell where a layer is above a value (dirt in the kitchen,
+/// heat round the fridge).
+#[derive(Clone, Debug)]
+pub struct MapFine {
+    pub map: usize,
+    pub above: f64,
+    pub fine: f64,
+    /// Only on cells of these rooms, and/or with these units (empty: any).
+    pub rooms: Vec<usize>,
+    pub units: Vec<usize>,
+}
+
+/// Something that happens on some days (a match, a concert, a festival): it sets globals for
+/// the day and changes how many guests come.
+#[derive(Clone, Debug)]
+pub struct OccasionDef {
+    pub id: String,
+    pub name: String,
+    pub text: String,
+    pub days: Vec<u32>,
+    /// Every this many days, from day `from` (0: not regularly).
+    pub every: u32,
+    pub from: u32,
+    /// Chance each morning.
+    pub chance: f64,
+    pub when: Vec<Test>,
+    /// Globals set for the day (back to 0 the next morning).
+    pub set: Vec<(usize, f64)>,
+    /// The chance of a guest, times this, for the day.
+    pub arrive: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -224,6 +284,13 @@ pub struct InspectionDef {
     pub praise: f64,
     pub shame: f64,
     pub text: String,
+    /// Days it calls for certain.
+    pub days: Vec<u32>,
+    pub fine_maps: Vec<MapFine>,
+    /// Per cold lot out of cold storage.
+    pub fine_warm: f64,
+    /// Per seat from which the way out is blocked (units that `block`).
+    pub fine_exit: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -270,12 +337,16 @@ pub struct Craft {
     pub staff: Vec<StaffDef>,
     pub inspections: Vec<InspectionDef>,
     pub workshop: Option<WorkshopDef>,
+    pub occasions: Vec<OccasionDef>,
 }
 
 impl Craft {
     /// Whether the ruleset makes things at all.
     pub fn active(&self) -> bool {
-        self.workshop.is_some() || !self.ingredients.is_empty() || self.calendar.is_some()
+        self.workshop.is_some()
+            || !self.ingredients.is_empty()
+            || self.calendar.is_some()
+            || !self.occasions.is_empty()
     }
     pub fn ingredient(&self, id: &str) -> Option<usize> {
         self.ingredients.iter().position(|x| x.id == id)
@@ -490,6 +561,8 @@ pub(crate) fn ingredient(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Err
         price: 1.0,
         refs: Vec::new(),
         text: String::new(),
+        global: None,
+        cold: None,
     };
     for l in &b.lines {
         match l.words[0].as_str() {
@@ -509,6 +582,14 @@ pub(crate) fn ingredient(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Err
             "poison" => d.poison = true,
             "keeps" => d.keeps = number(f, l, 1)?.max(0.0) as u32,
             "price" => d.price = number(f, l, 1)?.max(0.0),
+            "global" => d.global = Some(global(rs, f, l, word(f, l, 1)?)?),
+            "cold" => {
+                d.cold = Some(if l.words.len() > 1 {
+                    number(f, l, 1)?.max(0.0) as u32
+                } else {
+                    2
+                })
+            }
             "ref" => d.refs.push(reference(f, l)?),
             "text" => add_text(&mut d.text, l),
             _ => return Err(unknown(f, b, l)),
@@ -870,10 +951,41 @@ pub(crate) fn staff(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
         time: 0.0,
         when: Vec::new(),
         text: String::new(),
+        crew: None,
     };
+    fn crew(s: &mut StaffDef) -> &mut CrewDef {
+        s.crew.get_or_insert(CrewDef {
+            skill: (1, 3),
+            train: 20.0,
+            work: Vec::new(),
+            tire: 0.3,
+            rest: 30.0,
+            names: Vec::new(),
+            start: 0,
+        })
+    }
     for l in &b.lines {
         match l.words[0].as_str() {
             "name" => s.name = text(l),
+            "crew" => {
+                crew(&mut s);
+            }
+            "skill" => {
+                let (lo, hi) = (number(f, l, 1)?, number(f, l, 2)?);
+                crew(&mut s).skill = (lo.clamp(1.0, 5.0) as u32, hi.clamp(lo, 5.0) as u32);
+            }
+            "train" => crew(&mut s).train = number(f, l, 1)?.max(0.0),
+            "work" => {
+                let g = global(rs, f, l, word(f, l, 1)?)?;
+                let k = number(f, l, 2)?;
+                crew(&mut s).work.push((g, k));
+            }
+            "tire" => crew(&mut s).tire = number(f, l, 1)?.max(0.0),
+            "rest" => crew(&mut s).rest = number(f, l, 1)?.max(0.0),
+            "names" => crew(&mut s)
+                .names
+                .extend(l.words[1..].iter().map(|w| w.replace('_', " "))),
+            "start" => crew(&mut s).start = number(f, l, 1)?.max(0.0) as u32,
             "global" => s.global = global(rs, f, l, word(f, l, 1)?)?,
             "cost" => s.cost = number(f, l, 1)?.max(0.0),
             "wage" => s.wage = number(f, l, 1)?.max(0.0),
@@ -914,12 +1026,58 @@ pub(crate) fn inspection(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Err
         praise: 0.0,
         shame: 0.0,
         text: String::new(),
+        days: Vec::new(),
+        fine_maps: Vec::new(),
+        fine_warm: 0.0,
+        fine_exit: 0.0,
     };
     for l in &b.lines {
         match l.words[0].as_str() {
             "name" => x.name = text(l),
             "every" => x.every = number(f, l, 1)?.max(0.0),
             "first" => x.first = number(f, l, 1)?.max(1.0) as u32,
+            "day" => {
+                for i in 1..l.words.len() {
+                    x.days.push(number(f, l, i)?.max(1.0) as u32);
+                }
+            }
+            // fine map Dirt 4 6 [in kitchen ...] [at fridge ...]
+            "fine" if l.words.get(1).map(String::as_str) == Some("map") => {
+                let id = word(f, l, 2)?;
+                let map = rs
+                    .rules
+                    .map(id)
+                    .ok_or_else(|| err(f, l, format!("there is no layer {id:?}")))?;
+                let mut mf = MapFine {
+                    map,
+                    above: number(f, l, 3)?,
+                    fine: number(f, l, 4)?.max(0.0),
+                    rooms: Vec::new(),
+                    units: Vec::new(),
+                };
+                let mut mode = "";
+                for w in &l.words[5..] {
+                    match w.as_str() {
+                        "in" | "at" => mode = if w == "in" { "in" } else { "at" },
+                        id if mode == "in" => mf.rooms.push(
+                            rs.room(id)
+                                .ok_or_else(|| err(f, l, format!("there is no room {id:?}")))?,
+                        ),
+                        id if mode == "at" => mf.units.push(
+                            rs.unit(id)
+                                .ok_or_else(|| err(f, l, format!("there is no unit {id:?}")))?,
+                        ),
+                        w => return Err(err(f, l, format!("expected in or at, found {w:?}"))),
+                    }
+                }
+                x.fine_maps.push(mf);
+            }
+            "fine" if l.words.get(1).map(String::as_str) == Some("warm") => {
+                x.fine_warm = number(f, l, 2)?.max(0.0)
+            }
+            "fine" if l.words.get(1).map(String::as_str) == Some("exit") => {
+                x.fine_exit = number(f, l, 2)?.max(0.0)
+            }
             // fine false 20 / fine spoiled 5 / fine unlocked 15
             "fine" => {
                 let v = number(f, l, 2)?.max(0.0);
@@ -1065,6 +1223,7 @@ pub fn catalog(rs: &Ruleset) -> serde_json::Value {
             "quality": named(&x.quality, &axis), "virtues": named(&x.virtues, &virtue),
             "toxic": x.toxic, "poison": x.poison, "keeps": x.keeps, "price": x.price,
             "refs": refs(&x.refs), "text": x.text,
+            "global": x.global.map(res), "cold": x.cold,
         })).collect::<Vec<_>>(),
         "techniques": c.techniques.iter().map(|t| json!({
             "id": t.id, "name": t.name, "form": t.form, "time": t.time,
@@ -1098,19 +1257,164 @@ pub fn catalog(rs: &Ruleset) -> serde_json::Value {
         })).collect::<Vec<_>>(),
         "staff": c.staff.iter().map(|s| json!({
             "id": s.id, "name": s.name, "global": res(s.global), "cost": s.cost, "wage": s.wage, "max": s.max, "time": s.time, "text": s.text,
+            "crew": s.crew.as_ref().map(|k| json!({
+                "skill": [k.skill.0, k.skill.1], "train": k.train, "tire": k.tire, "rest": k.rest, "start": k.start,
+                "work": k.work.iter().map(|&(g, v)| json!([res(g), v])).collect::<Vec<_>>(),
+            })),
+        })).collect::<Vec<_>>(),
+        "occasions": c.occasions.iter().map(|o| json!({
+            "id": o.id, "name": o.name, "text": o.text, "days": o.days, "every": o.every, "from": o.from,
+            "chance": o.chance, "arrive": o.arrive,
+            "set": o.set.iter().map(|&(g, v)| json!([res(g), v])).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "inspections": c.inspections.iter().map(|x| json!({
             "id": x.id, "name": x.name, "every": x.every, "first": x.first,
             "fines": { "false": x.fine_false, "spoiled": x.fine_spoiled, "unlocked": x.fine_unlocked },
-            "praise": x.praise, "shame": x.shame, "text": x.text,
+            "praise": x.praise, "shame": x.shame, "text": x.text, "days": x.days,
+            "warm": x.fine_warm, "exit": x.fine_exit,
+            "maps": x.fine_maps.iter().map(|m| json!({
+                "layer": rs.rules.maps[m.map].id, "above": m.above, "fine": m.fine,
+                "rooms": m.rooms.iter().map(|&r| rs.rooms[r].id.clone()).collect::<Vec<_>>(),
+                "units": m.units.iter().map(|&u| rs.units[u].id.clone()).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "workshop": c.workshop.as_ref().map(|w| json!({
             "id": w.id, "time": res(w.time), "hours": w.hours, "assay": w.assay, "markup": w.markup,
             "lethal": w.lethal, "cured": w.cured,
         })),
-        "units": rs.units.iter().filter(|u| !u.grows.is_empty() || u.locks > 0).map(|u| json!({
-            "id": u.id, "locks": u.locks,
+        "units": rs.units.iter().filter(|u| !u.grows.is_empty() || u.locks > 0 || u.chills > 0.0).map(|u| json!({
+            "id": u.id, "locks": u.locks, "chills": u.chills,
             "grows": u.grows.iter().map(|(i, n, s)| json!({ "ingredient": ing(*i), "amount": n, "seasons": seasons(s) })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
     })
+}
+
+/// `occasion derby`: a day that is not like the others.
+///
+/// ```text
+/// occasion derby
+///     name Bologna at home
+///     text After the match the fans come down the street.
+///     day 3                  # on these days (any number of lines)
+///     every 7 3              # or every 7 days from day 3
+///     chance 0.1             # or by chance, each morning
+///     if season inverno      # only while these hold
+///     set Fans 1             # globals for the day (0 again the next morning)
+///     arrive 1.5             # the chance of a guest, times this, for the day
+/// end
+/// ```
+pub(crate) fn occasion(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
+    if rs.craft.occasions.iter().any(|o| o.id == b.name) {
+        return Err(dup(f, b));
+    }
+    let mut o = OccasionDef {
+        id: b.name.clone(),
+        name: b.name.clone(),
+        text: String::new(),
+        days: Vec::new(),
+        every: 0,
+        from: 1,
+        chance: 0.0,
+        when: Vec::new(),
+        set: Vec::new(),
+        arrive: 1.0,
+    };
+    for l in &b.lines {
+        match l.words[0].as_str() {
+            "name" => o.name = text(l),
+            "text" => add_text(&mut o.text, l),
+            "day" => {
+                for i in 1..l.words.len() {
+                    o.days.push(number(f, l, i)?.max(1.0) as u32);
+                }
+            }
+            "every" => {
+                o.every = number(f, l, 1)?.max(1.0) as u32;
+                if l.words.len() > 2 {
+                    o.from = number(f, l, 2)?.max(1.0) as u32;
+                }
+            }
+            "chance" => o.chance = number(f, l, 1)?.clamp(0.0, 1.0),
+            "if" => {
+                let x = crate::script::parse_test(rs, f, l, 1)?;
+                o.when.push(x);
+            }
+            "set" => {
+                let g = global(rs, f, l, word(f, l, 1)?)?;
+                o.set.push((g, number(f, l, 2)?));
+            }
+            "arrive" => o.arrive = number(f, l, 1)?.max(0.0),
+            _ => return Err(unknown(f, b, l)),
+        }
+    }
+    rs.craft.occasions.push(o);
+    Ok(())
+}
+
+/// `score value`: how a forecast scores the shop, as a sum of terms.
+///
+/// ```text
+/// score value
+///     name Shop value
+///     seats 2                # per seat
+///     layer Appeal 20        # the layer's mean over the dug cells, times this
+///     entrance Curb 5        # the layer at the entrance, times this
+///     combo pass 3           # per unit where the combo holds
+///     units lantern,noren 1  # per unit of these kinds
+///     global Reputation 1
+///     visitors 1             # expected guests a night
+///     income 0.1             # expected takings a night
+/// end
+/// ```
+pub(crate) fn score(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
+    use crate::script::{ScoreDef, ScoreTerm};
+    if rs.scores.iter().any(|x| x.id == b.name) {
+        return Err(dup(f, b));
+    }
+    let mut d = ScoreDef {
+        id: b.name.clone(),
+        name: b.name.clone(),
+        terms: Vec::new(),
+    };
+    let layer = |rs: &Ruleset, l: &Line| -> Result<usize, Error> {
+        let id = word(f, l, 1)?;
+        rs.rules
+            .map(id)
+            .ok_or_else(|| err(f, l, format!("there is no layer {id:?}")))
+    };
+    for l in &b.lines {
+        let t = match l.words[0].as_str() {
+            "name" => {
+                d.name = text(l);
+                continue;
+            }
+            "seats" => ScoreTerm::Seats(number(f, l, 1)?),
+            "visitors" => ScoreTerm::Visitors(number(f, l, 1)?),
+            "income" => ScoreTerm::Income(number(f, l, 1)?),
+            "layer" => ScoreTerm::LayerMean(layer(rs, l)?, number(f, l, 2)?),
+            "entrance" => ScoreTerm::Entrance(layer(rs, l)?, number(f, l, 2)?),
+            "combo" => {
+                let id = word(f, l, 1)?;
+                let c = rs
+                    .combo(id)
+                    .ok_or_else(|| err(f, l, format!("there is no combo {id:?}")))?;
+                ScoreTerm::Combo(c, number(f, l, 2)?)
+            }
+            "units" => {
+                let mut list = Vec::new();
+                for id in word(f, l, 1)?.split(',').filter(|s| !s.is_empty()) {
+                    list.push(
+                        rs.unit(id)
+                            .ok_or_else(|| err(f, l, format!("there is no unit {id:?}")))?,
+                    );
+                }
+                ScoreTerm::Units(list, number(f, l, 2)?)
+            }
+            "global" => ScoreTerm::Global(global(rs, f, l, word(f, l, 1)?)?, number(f, l, 2)?),
+            _ => return Err(unknown(f, b, l)),
+        };
+        d.terms.push(t);
+    }
+    rs.scores.push(d);
+    Ok(())
 }

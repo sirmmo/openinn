@@ -466,6 +466,165 @@ end
 markets restock, garden beds yield, staff are paid and the work time refilled, and inspectors may
 call. Work time is spent by preparing and assaying, any time of day.
 
+## Running a business: menus, crew, stock, placement
+
+A ruleset that runs a business (Izakaya Nagori, a bar, a restaurant) adds these lines. A ruleset
+without them plays exactly as before. `crates/openinn/tests/tycoon/bar.inn` uses every one.
+
+### Menus and prices
+
+```text
+service yakitori
+    menu OnYakitori            # on the player's menu: this global is 1 while it is (`off`: starts off)
+    if season inverno          # offered only while this holds at the unit (a seasonal special)
+    unless need Tipsy atLeast 45   # never given to a guest for whom this holds
+    also Tipsy 20              # changes another need (negative: takes some away)
+end
+
+inn izakaya
+    pricing 0.3 ease Appeal 0.1   # how guests feel about the prices set: see below
+    upkeep 60 2                # paid every morning from day 2: 60, and 2 per dug cell (rent)
+    move 1                     # moving a unit to another cell costs this
+    refund 0.6                 # removing (selling) a unit gives back this part of its cost
+end
+```
+
+The `menu` command (`{"do": "menu", "service": "yakitori", "on": true, "price": 7}`) puts a service
+on or off the menu and sets its price (between a quarter and four times the written price). A
+guest served at a price `p` instead of the written `w` gets `pricing × (w − p) / w` of mood
+(cheaper pleases, dearer displeases), clamped to ±0.25; where the `ease` layer is high a dearer
+price is forgiven (the displeasure is divided by `1 + per × layer` at the unit): appeal lets you
+charge more. GlassBox rules can test the `menu` global (a kitchen cooks only what is on the menu).
+
+When a guest is refused a service by its `unless`, the engine says so once (a `refuse` event):
+it is how a ruleset stops serving alcohol to the visibly drunk.
+
+### Guests
+
+```text
+guest student
+    need Cold 0.3 30 if season inverno    # a need only in some seasons (tested at arrival)
+    need Tipsy -0.2 0          # a need that falls by itself (never below 0)
+    weight 1 per Regulars 0.3  # comes more often as a global rises
+    fond karaage,beer 0.05     # takes these first when a unit offers several, and is happier for it
+    ease Cold 0.5 map Heat atLeast 2      # a need eased every tick where a test holds
+    map Noise out 1 if need Tipsy atLeast 45   # an emission only while a test holds
+    dislike need Tipsy atLeast 60 0.01    # tests may be on the guest's own needs
+    regular Regulars 0.75 1 0.35 1        # leaving with mood ≥ 0.75 adds 1; ≤ 0.35 takes 1 away
+end
+```
+
+A `leave` event says where the guest was, what they spent and the dislike that cost them the most
+mood (`cause`: a layer's name), so a client can tell the player which placements hurt.
+
+### Placement
+
+```text
+unit grill
+    blocks                     # guests cannot walk through its cell (they go round)
+    chills 20                  # cold storage: holds this much of cold ingredients
+end
+
+layer Appeal
+    total ShopAppeal mean      # a global kept equal to the layer's mean (or max, or sum)
+end
+
+phase night
+    draw Curb 0.01             # the chance of a guest rises with this layer at the entrance
+end
+```
+
+The `move` command (`{"do": "move", "x": 2, "y": 1, "tx": 4, "ty": 1}`) moves a unit to another dug
+cell while building (stairs stay put); `remove` sells it for the inn's `refund`. Positions matter
+through what is already there: layers spread from units and stop at walls, combos need neighbours,
+units that `block` make guests walk round, a layer at the entrance draws passers-by.
+
+### score: the shop's value
+
+```text
+score value
+    name Shop value
+    seats 2                    # per seat
+    layer Appeal 20            # the layer's mean over the dug cells, times this
+    entrance Curb 5            # the layer at the entrance
+    combo pass 3               # per unit where the combo holds
+    units lantern,noren 1      # per unit of these kinds
+    global Reputation 0.5
+    visitors 1                 # expected guests served a night
+    income 0.05                # expected takings a night
+end
+```
+
+The score is worked out by a **forecast** (`Game::forecast`, the `forecast` message): the game is
+copied, a command may be applied to the copy (a placement the player is about to make), the copy's
+layers are settled by running an open phase's rules for a while with nobody in, and the forecast
+gives the settled layers of every cell, the combos that hold, the seats, the guests expected
+(`visitors`, `capacity`, `served`), what one spends (from the menu and the guests' needs, never more
+than their purse), the night's takings, the comfort (the mean mood the combos give at the seats)
+and each score with its terms. Nothing in the game changes.
+
+### Stock as globals, cold storage
+
+```text
+ingredient chicken
+    global Chicken             # a global kept equal to the sound stock of it
+    cold 2                     # a lot out of cold storage ages 2 more days every morning
+end
+```
+
+What GlassBox rules or services take from the global comes out of the lots, oldest first; what they
+add becomes a lot from `kitchen`. Cold lots fill the cold storage (units with `chills`) in the order
+they came, each whole or not at all.
+
+### Crew
+
+```text
+staff cook
+    name Cook
+    global Cooks               # how many are on tonight's shift
+    cost 60
+    wage 45                    # each, every morning (one who cannot be paid leaves)
+    max 3
+    crew                       # people, not a count
+    skill 1 3                  # a new hand's skill (1 to 5)
+    train 40                   # training one a level costs this times the level reached
+    work Kitchen 0.5           # while open, this global is set every tick to the sum of
+                               # skill × 0.5 × (1 − tiredness / 200) over the cooks on shift
+    tire 0.4                   # tiredness per open tick on shift (0 to 100)
+    rest 35                    # lost every morning (two and a half times as much after a night off)
+    names Aiko Bruno Carla     # their names (`_` for a space)
+    start 1                    # there from the start, free, and cannot be let go (the owner)
+end
+```
+
+Rules spend the work globals (`global Kitchen in 1`): a cook's hands are the kitchen's capacity.
+Commands: `hire`, `dismiss {staff, member?}`, `train {member}`, `shift {member, on}` (while building).
+
+### occasion
+
+```text
+occasion derby
+    name Bologna at home
+    text After the match the fans come down the street.
+    day 3                      # on these days; or `every 7 3`; or `chance 0.1` each morning
+    if season inverno
+    set Fans 1                 # globals for the day (0 again the next morning)
+    arrive 1.6                 # the chance of a guest, times this, for the day
+end
+```
+
+### Inspections of the place
+
+```text
+inspection asl
+    day 5                      # calls on these days for certain (besides `every`)
+    fine map Dirt 4 15 in kitchen dishes   # per cell of these rooms above 4
+    fine map Heat 3 10 at fridge           # per cell with these units above 3
+    fine warm 8                # per cold lot out of cold storage
+    fine exit 20               # per seat whose way out is blocked by units that `block`
+end
+```
+
 ## look
 
 How a client draws the inn. The engine passes these lines to the client untouched (in the
@@ -650,5 +809,5 @@ night by night.
 `tick {n}` runs a timed phase on; `eject {guest}` shows a guest the door without a review;
 `plan {cells, walls, stairs}` builds a whole building, free, as a game's first command (an
 import); `rename {name}` gives the inn a name of the player's own. The workshop adds `buy`,
-`supply`, `gather`, `prepare`, `dispense`, `assay`, `discard`, `hire` and `dismiss`. See
-[the engine](ENGINE.md).
+`supply`, `gather`, `prepare`, `dispense`, `assay`, `discard`, `hire` and `dismiss`; a business
+adds `menu`, `move`, `train` and `shift`. See [the engine](ENGINE.md).

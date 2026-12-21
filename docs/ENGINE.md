@@ -50,7 +50,18 @@ The workshop's commands (rulesets with [workshop blocks](RULES.md#the-workshop))
 | `{"do": "dispense", "guest": 12, "lot": 7, "price": 3}` | open phase | Gives a guest with an ailment a dose from a lot (a remedy, or a simple as it is), at its price or at `price` |
 | `{"do": "assay", "lot": 7}` | any time | Tests a lot for false goods (work time) |
 | `{"do": "discard", "lot": 7}` | any time | Throws a lot away |
-| `{"do": "hire", "staff": "garzone"}`, `{"do": "dismiss", "staff": "garzone"}` | any time | Takes on or lets go of staff |
+| `{"do": "hire", "staff": "garzone"}`, `{"do": "dismiss", "staff": "garzone", "member": 3}` | any time | Takes on or lets go of staff (a crew member by number) |
+
+A business's commands (see [Rulesets](RULES.md#running-a-business-menus-crew-stock-placement)):
+
+| Command | When | What |
+| --- | --- | --- |
+| `{"do": "menu", "service": "yakitori", "on": false, "price": 7}` | any time | On or off the menu, and its price |
+| `{"do": "move", "x": 2, "y": 1, "z": 0, "tx": 4, "ty": 1, "tz": 0}` | building phase | Moves a unit to another dug cell (the inn's `move` cost) |
+| `{"do": "train", "member": 3}` | building phase | Trains a crew member a level |
+| `{"do": "shift", "member": 3, "on": false}` | building phase | Puts a crew member on tonight's shift or gives them the night off |
+
+`tick {n}` stops at the end of its phase (it never runs on into a phase that waits for the player).
 
 ## Events
 
@@ -78,8 +89,14 @@ And the workshop's:
   condemned.
 * `dispense` `{guest, lot, name, efficacy, price, harm, died, cured, prescribed}`; the guest then
   leaves (`why`: `cured`, `not helped`, `harmed`, `died`).
-* `inspection` `{inspection, why, faults: [{lot, item, fault, fine}], fine, reputation}` (`why`:
-  `visit`, `harm`, `death`; `fault`: `false`, `spoiled`, `unlocked`).
+* `inspection` `{inspection, why, faults: [{lot, item, fault, fine, at?}], fine, reputation}` (`why`:
+  `visit`, `harm`, `death`; `fault`: `false`, `spoiled`, `unlocked`, `warm`, `exit`, or a layer's
+  name for a cell above the limit, with `at: [x, y, z]`).
+
+And a business's: `refuse` `{guest, service}` (once per guest), `upkeep` `{amount}` (the
+morning's rent), `occasion` `{occasion}`; `staff` events of a crew carry `member` and `name` (`why`
+also `trained`). A `leave` event also has `x, y, z`, `spent` and `cause` (the layer that cost the
+guest the most mood).
 
 ## Snapshot
 
@@ -109,6 +126,10 @@ And the workshop's:
   ceremonies, gathered, bought, spent, turned_away, by_the_book`) and `value` (the stock at its
   prices). Guests with an ailment also have `ailment`, `asks` (a prescribed recipe), `waiting` and
   `patience`.
+
+A business adds `menu` (`{service, on, price, base}`) to the snapshot, and `crew` (`{id, staff,
+name, skill, tired, on, fixed, train}`), `occasions` (today's) and `chill` (`[holds, cold stock]`)
+to `shop`; a cold lot has `chilled`.
 
 The catalog's `craft` lists the workshop's blocks (calendar, axes, virtues, ingredients with
 their `refs`, techniques, recipes with their sources, ailments, markets, sites, staff,
@@ -143,6 +164,7 @@ const answer = JSON.parse(new TextDecoder().decode(
 | `{"op": "fingerprint"}` | `{fingerprint}`: a hash of the whole game (its view, the dice and what the view hides), to check that two replays agree |
 | `{"op": "preview", "method": "...", "parts": [[ingredient, n], ...]}` | `{preview: {name, recipe, quality, virtues, toxic, potency, doses, price, time, problem}}`: what a preparation would make, and why it cannot be made now (`problem`) |
 | `{"op": "assess", "guest": 12, "lot": 7}` | `{efficacy, harm}`: how well a lot would answer a guest's ailment, and the harm it would do (for bots and tests; a game need not show it) |
+| `{"op": "forecast", "command": {...}}` | `{forecast}`: the shop as it would be with the command applied (or as it is, without one), its layers settled: cells, combos, seats, `visitors`, `capacity`, `served`, `spend`, `income`, `comfort`, `scores`. Nothing changes |
 | `{"op": "export"}` | `{dwellings}`: the building in the Dwellings JSON format |
 | `{"op": "import", "dwellings": {...}, "mode": "endless"}` | `{plan, warnings}`: start a game with `commands: [plan]` |
 
