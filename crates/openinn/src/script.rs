@@ -224,6 +224,11 @@ pub struct RoomDef {
     pub text: String,
     /// Floors the player can lay instead of the plain one (a cosmetic choice).
     pub finishes: Vec<FinishDef>,
+    /// Out of doors (a terrace, a yard, a portico): no walls of its own; joined to rooms indoors
+    /// only through doors (`outdoor`).
+    pub outdoor: bool,
+    /// Out of doors but under a roof: an arcade, a porch (`outdoor covered`).
+    pub covered: bool,
 }
 
 /// A floor a room can be finished with: `finish carpet floor_wood_large_dark 3 Dark boards`.
@@ -796,6 +801,8 @@ fn room(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
         dwellings: Vec::new(),
         text: String::new(),
         finishes: Vec::new(),
+        outdoor: false,
+        covered: false,
     };
     for l in &b.lines {
         match l.words[0].as_str() {
@@ -808,6 +815,21 @@ fn room(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
                 .dwellings
                 .extend(l.words[1..].iter().map(|w| dwellings_name(w))),
             "text" => add_text(&mut r.text, l),
+            // outdoor [covered]
+            "outdoor" => {
+                r.outdoor = true;
+                match l.words.get(1).map(String::as_str) {
+                    None => {}
+                    Some("covered") => r.covered = true,
+                    Some(w) => {
+                        return Err(err(
+                            f,
+                            l,
+                            format!("outdoor takes `covered` or nothing, not {w:?}"),
+                        ))
+                    }
+                }
+            }
             // finish carpet floor_wood_large_dark 3 Dark boards
             "finish" => {
                 let id = word(f, l, 1)?.to_string();
@@ -1675,7 +1697,7 @@ impl Ruleset {
             "look": self.look.iter().map(|(k, v)| (k.clone(), serde_json::Value::from(v.clone()))).collect::<serde_json::Map<_, _>>(),
             "rooms": self.rooms.iter().map(|r| json!({
                 "id": r.id, "name": r.name, "cost": r.cost, "colour": r.colour, "floor": r.floor,
-                "dwellings": r.dwellings, "text": r.text,
+                "dwellings": r.dwellings, "text": r.text, "outdoor": r.outdoor, "covered": r.covered,
                 "finishes": r.finishes.iter().map(|x| json!({ "id": x.id, "name": x.name, "model": x.model, "cost": x.cost })).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
             "units": self.units.iter().map(|u| json!({

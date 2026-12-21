@@ -89,6 +89,30 @@ end
 `finish <id> <model> <cost> <name>` lines are floors a player can lay on a cell of the room
 (the `paint` command), at that cost per cell: a choice of looks, with no effect on the rules.
 
+### Outdoor rooms
+
+```text
+room terrace
+    outdoor                    # out of doors: no walls of its own
+end
+
+room portico
+    outdoor covered            # out of doors under a roof: an arcade, a porch
+end
+```
+
+An **outdoor** room belongs to the inn (it is dug, furnished and served like any other) but sits
+outside its walls. Its cells are joined to each other and to other outdoor cells as usual, but to
+a room indoors only through a **door** (the `wall` command with `door`, or a plan's door): an
+indoor room has its outer wall towards it, so guests and layers (noise, heat, smoke) pass only
+where there is a door. Taking such a door away (`unwall`) closes the gap again. A ruleset without
+`outdoor` rooms plays exactly as before.
+
+In the view an outdoor room has no walls; an indoor room next to it is drawn with its outer wall
+on that side, except where a wall or door stands on the edge. A **covered** one has a see-through
+canopy overhead, an eave along each open edge (towards cells that are not dug: the street) and a
+column at each end of it: the look's `column` model, or a plain post (see `look`).
+
 ## unit
 
 A GlassBox unit kind: the engine adds one GlassBox unit per piece built.
@@ -699,6 +723,8 @@ look station
     help help.html             # the help window's text: an HTML file in the ruleset's folder
     style style.css            # a stylesheet for the page, in the ruleset's folder
     achievements achievements.json triggers.json   # achievements: see below
+    column column-stone 1      # covered outdoor rooms: the column model, and its scale
+    canopy 6b5a4a 1.25         # and their canopy: colour, height in cells
 end
 ```
 

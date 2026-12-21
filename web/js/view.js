@@ -51,6 +51,9 @@ function readLook(raw = {}) {
     inner: num(w('inner')[0], 0.55),
     door: w('door')[0],
     level: num(w('level')[0], 7),
+    // Covered outdoor rooms (a portico): columns on their open edges, and a canopy overhead.
+    column: w('column')[0] ? { name: w('column')[0], scale: num(w('column')[1], 1) } : null,
+    canopy: { colour: hex(w('canopy')[0], 0x6b5a4a), height: num(w('canopy')[1], 1.25) },
     seats: readSeats(raw),
   };
 }
@@ -153,7 +156,7 @@ export class View {
     const loader = new GLTFLoader();
     levelStep = look.level * (inn.down ? -1 : 1);
     this.grid = [inn.width, inn.height, inn.levels];
-    const names = new Set([look.wall, look.window?.name, look.decor?.name, look.entrance?.name, look.door].filter(Boolean));
+    const names = new Set([look.column?.name, look.wall, look.window?.name, look.decor?.name, look.entrance?.name, look.door].filter(Boolean));
     // Floors (a room's own and the finishes it can have) cast no shadows.
     const floors = new Set();
     for (const r of catalog.rooms) {
@@ -295,11 +298,26 @@ export class View {
   sync(view) {
     if (view.grid.join() !== this.grid.join()) this.setGrid(view.grid);
     const dug = new Set(view.cells.map((c) => `${c.x},${c.y},${c.z}`));
+    // Outdoor rooms (a terrace, a yard, a portico) have no walls of their own; a room indoors
+    // has its outer wall towards them, except where a wall or door of the walls list stands on
+    // that edge (it is drawn there). A covered one has a canopy, and columns on its open edges.
+    const rooms = new Map(this.catalog.rooms.map((r) => [r.id, r]));
+    const outside = new Set(view.cells.filter((c) => rooms.get(c.room)?.outdoor).map((c) => `${c.x},${c.y},${c.z}`));
+    const edges = new Set((view.walls || []).map((w) => `${w.x},${w.y},${w.z},${w.side}`));
+    const indoor = new Set([...dug].filter((k) => !outside.has(k)));
     const seenCells = new Set();
     for (const c of view.cells) {
       const k = `${c.x},${c.y},${c.z}`;
       seenCells.add(k);
-      const walls = this.wallMask(c.x, c.y, c.z, dug);
+      let walls = outside.has(k) ? 0 : this.wallMask(c.x, c.y, c.z, outside.size ? indoor : dug);
+      if (outside.size && !outside.has(k)) {
+        [['n', 0, -1], ['e', 1, 0], ['s', 0, 1], ['w', -1, 0]].forEach(([side, dx, dy], d) => {
+          const key = side === 'n' ? `${c.x},${c.y - 1},${c.z},s` : side === 'w' ? `${c.x - 1},${c.y},${c.z},e` : `${c.x},${c.y},${c.z},${side}`;
+          if (outside.has(`${c.x + dx},${c.y + dy},${c.z}`) && edges.has(key)) walls &= ~(1 << d);
+        });
+      }
+      // A covered cell's open edges (to undug cells): bits as in wallMask, from bit 4 up.
+      if (outside.has(k) && rooms.get(c.room)?.covered) walls = 16 | (this.wallMask(c.x, c.y, c.z, dug) << 5);
       const cur = this.cells.get(k);
       const finish = c.finish || null;
       if (cur && cur.room === c.room && cur.walls === walls && cur.finish === finish) continue;
@@ -433,6 +451,12 @@ export class View {
     const g = new THREE.Group();
     const room = this.catalog.rooms.find((r) => r.id === c.room);
     const { look } = this;
+    if (walls & 16) {
+      // A covered outdoor cell: its floor, a canopy, eaves and columns on the open edges.
+      const open = walls >> 5;
+      walls = 0;
+      this.canopy(g, open);
+    }
     const finish = c.finish && room?.finishes?.find((f) => f.id === c.finish);
     const floor = this.assemble(finish ? finish.model : room?.floor, look.scale);
     if (floor) {
@@ -472,6 +496,47 @@ export class View {
     }
     g.position.copy(cellCenter(c.x, c.y, c.z));
     return g;
+  }
+
+  // The roof of a covered outdoor cell (a portico): a see-through canopy over the cell, an eave
+  // along each open edge, and a column at each end of it (the look's `column` model, or a post).
+  canopy(g, open) {
+    const { look } = this;
+    const h = look.canopy.height * CELL;
+    const mat = new THREE.MeshStandardMaterial({ color: look.canopy.colour, roughness: 0.9, transparent: true, opacity: 0.3, depthWrite: false });
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(CELL, 0.15, CELL), mat);
+    roof.position.y = h;
+    roof.renderOrder = 4;
+    g.add(roof);
+    const solid = new THREE.MeshStandardMaterial({ color: look.canopy.colour, roughness: 0.9 });
+    const sides = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    for (let d = 0; d < 4; d++) {
+      if (!(open & (1 << d))) continue;
+      const [dx, dz] = sides[d];
+      const eave = new THREE.Mesh(new THREE.BoxGeometry(dx ? 0.5 : CELL, 0.35, dx ? CELL : 0.5), solid);
+      eave.position.set((dx * (CELL - 0.5)) / 2, h, (dz * (CELL - 0.5)) / 2);
+      eave.castShadow = true;
+      g.add(eave);
+      // Columns at the edge's two ends (a neighbour along the edge draws its own: they meet).
+      for (const s of [-1, 1]) {
+        const x = dx ? (dx * CELL) / 2 * 0.9 : (s * CELL) / 2 * 0.9;
+        const z = dz ? (dz * CELL) / 2 * 0.9 : (s * CELL) / 2 * 0.9;
+        const m = look.column && this.model(look.column.name);
+        let col;
+        if (m) {
+          col = m;
+          col.scale.setScalar(look.scale * look.column.scale);
+        } else {
+          col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, h, 10), solid);
+          col.position.y = h / 2;
+          col.castShadow = true;
+        }
+        const holder = new THREE.Group();
+        holder.add(col);
+        holder.position.set(x, 0, z);
+        g.add(holder);
+      }
+    }
   }
 
   // Furniture turns its back to a wall when it has one.

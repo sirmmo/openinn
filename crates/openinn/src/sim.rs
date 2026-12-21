@@ -738,6 +738,12 @@ impl Game {
         (a.min(b), a.max(b))
     }
 
+    /// Whether one of two cells is out of doors and the other not.
+    fn outdoor_pair(&self, a: usize, b: usize) -> bool {
+        let out = |c: usize| self.room[c].is_some_and(|r| self.rs.rooms[r].outdoor);
+        out(a) != out(b)
+    }
+
     // ---------- the incremental layer ----------
 
     fn attach_idle(&mut self) {
@@ -1048,7 +1054,10 @@ impl Game {
         self.cell_of.push(c);
         self.graph.push(Vec::new());
         for n in self.neighbours(c) {
-            if !self.walls.get(&Game::edge(c, n)).is_some_and(|door| !door) {
+            let wall = self.walls.get(&Game::edge(c, n)).copied();
+            // Indoors and out meet only through a door.
+            let apart = self.room[n].is_some() && self.outdoor_pair(c, n);
+            if wall == Some(true) || (wall.is_none() && !apart) {
                 self.link(c, n);
             }
         }
@@ -1287,7 +1296,11 @@ impl Game {
                     .walls
                     .remove(&Game::edge(a, b))
                     .ok_or("there is no wall there")?;
-                self.link(a, b);
+                if self.outdoor_pair(a, b) {
+                    self.unlink(a, b);
+                } else {
+                    self.link(a, b);
+                }
                 let m = self.rs.inn.money;
                 self.gb.accounts[0][m] += if door {
                     self.rs.inn.door_cost
