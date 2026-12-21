@@ -170,6 +170,26 @@ gives what they need is free and in reach. Rulesets without `hold` play as befor
 to the nearest free unit for each need. (Guests come one at a time: there are no parties yet,
 so a couple is one guest, who likes tables for two.)
 
+### Turned away at a full house
+
+A guest who waits out their patience leaves with a review like any other: their mood moves the
+reputation by `(m - 0.5) × 2 × review`, and after a long wait that is a bad one. A ruleset can
+treat a full house more kindly:
+
+```text
+inn izakaya
+    turned-away 0.02           # reputation lost per guest turned away at a full house
+end
+```
+
+With the line, a guest who has never been served and leaves for want of something that every
+unit in reach would give them, but has no seat free (stock, menu and price all there), is
+**turned away**: they write no review (they count as neither happy nor angry, and leave the
+regulars alone) and the reputation drops by the line's amount instead. The `leave` event says
+`turned: true`, and the snapshot's `turned` counts them for the season. A guest who was served
+and then waits in vain, or who finds nothing that gives what they want, still leaves with a
+review. Without the line nothing changes.
+
 A unit with the line `stairs` joins its cell to the same cell on the next level (below in an
 inn whose levels go `down`, above in one that goes `up`). A cell on another level can be dug
 next to a dug cell on its own level, or where stairs lead. Guests take the stairs, and so do

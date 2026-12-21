@@ -298,3 +298,115 @@ fn seating_lines_are_checked() {
     assert_eq!(cat["units"][0]["hold"], true);
     assert_eq!(cat["units"][2]["hold"], false);
 }
+
+/// The hall with a counter of two seats by the door and nothing else: a full house most nights.
+fn small_house(text: &str) -> (Game, Vec<(Event, openinn::Snapshot)>) {
+    let mut g = hall(text);
+    build(&mut g, 1, "counter");
+    let mut log = night(&mut g);
+    log.extend(night(&mut g));
+    (g, log)
+}
+
+#[test]
+fn a_full_house_turns_guests_away_at_a_small_cost() {
+    let text = INN.replace("    guests 12", "    guests 12\n    turned-away 0.05");
+    let (g, log) = small_house(&text);
+    let served: std::collections::HashSet<u32> = log
+        .iter()
+        .filter_map(|(e, _)| match e {
+            Event::Serve { guest, .. } => Some(*guest),
+            _ => None,
+        })
+        .collect();
+    let (mut turned, mut reviews) = (0, 0);
+    for (e, before) in &log {
+        if let Event::Leave {
+            guest,
+            turned: t,
+            why,
+            ..
+        } = e
+        {
+            if *t {
+                turned += 1;
+                assert!(
+                    !served.contains(guest),
+                    "guest {guest} was served, then turned away"
+                );
+                assert_eq!(why, "no welcome to be had");
+                let held: u32 = before.units.iter().map(|u| u.seated).sum();
+                assert_eq!(held, 2, "turned away with a seat free");
+            } else {
+                reviews += 1;
+            }
+        }
+    }
+    assert!(turned > 3, "{turned} turned away");
+    assert_eq!(g.turned, turned);
+    // Turned away guests write no review: they are neither happy nor angry.
+    assert_eq!(g.stats.happy + g.stats.angry, reviews);
+    let s = serde_json::to_value(g.snapshot()).unwrap();
+    assert_eq!(s["turned"], turned);
+    assert_eq!(g.rs.catalog()["inn"]["turned_away"], 0.05);
+    // The same nights without the line: the same guests leave with a review, and it costs more.
+    let (plain, plain_log) = small_house(INN);
+    assert_eq!(plain.turned, 0);
+    assert!(plain_log
+        .iter()
+        .all(|(e, _)| !matches!(e, Event::Leave { turned: true, .. })));
+    assert!(serde_json::to_value(plain.snapshot())
+        .unwrap()
+        .get("turned")
+        .is_none());
+    assert!(plain.rs.catalog()["inn"].get("turned_away").is_none());
+    let rep = |g: &Game| {
+        g.snapshot()
+            .globals
+            .iter()
+            .find(|(k, _)| k == "Rep")
+            .unwrap()
+            .1
+    };
+    assert!(
+        rep(&g) > rep(&plain),
+        "{} with the line, {} without",
+        rep(&g),
+        rep(&plain)
+    );
+}
+
+#[test]
+fn a_guest_who_was_served_is_never_turned_away() {
+    // The counter serves the welcome but not the food: guests sit, then wait for food in vain.
+    let text = INN
+        .replace("    guests 12", "    guests 12\n    turned-away 0.05")
+        .replace(
+            "service food\n    at counter table",
+            "service food\n    at table",
+        );
+    let (_, log) = small_house(&text);
+    let served: std::collections::HashSet<u32> = log
+        .iter()
+        .filter_map(|(e, _)| match e {
+            Event::Serve { guest, .. } => Some(*guest),
+            _ => None,
+        })
+        .collect();
+    let mut hungry = 0;
+    for (e, _) in &log {
+        if let Event::Leave {
+            guest, turned, why, ..
+        } = e
+        {
+            if served.contains(guest) {
+                assert!(!turned, "guest {guest} was served, then turned away");
+            }
+            if why == "no hunger to be had" {
+                hungry += 1;
+                assert!(!turned, "no table at all is not a full house");
+            }
+        }
+    }
+    assert!(hungry > 0, "nobody went hungry");
+}

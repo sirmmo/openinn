@@ -302,6 +302,10 @@ pub enum Event {
         spent: f64,
         #[serde(skip_serializing_if = "Option::is_none")]
         cause: Option<String>,
+        /// Turned away at a full house (rulesets with `turned-away` only): no review, the
+        /// inn's `turned-away` cost to the reputation instead.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        turned: bool,
     },
     /// A guest was not served a service its `unless` forbids (no more alcohol for the visibly
     /// drunk): said once per guest.
@@ -468,6 +472,8 @@ struct Guest {
     spent: f64,
     /// The unit whose seat they hold for the visit (one that `hold`s seats).
     seat: Option<usize>,
+    /// Served at least once (a guest who never was can be turned away).
+    served: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -523,6 +529,8 @@ pub struct Game {
     pub nights_done: u32,
     pub over: bool,
     pub stats: Stats,
+    /// Guests turned away at a full house this season (rulesets with `turned-away`).
+    pub turned: u32,
     pub commands: Vec<Command>,
     events: Vec<Event>,
     idle: Option<Idle>,
@@ -536,6 +544,10 @@ pub struct Game {
 }
 
 const NONE: usize = usize::MAX;
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
 
 fn hash(s: &str) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
@@ -605,6 +617,7 @@ impl Game {
             nights_done: 0,
             over: false,
             stats: Stats::default(),
+            turned: 0,
             commands: Vec::new(),
             events: Vec::new(),
             idle: None,
@@ -1579,6 +1592,7 @@ impl Game {
             gloom: vec![0.0; def.dislikes.len()],
             spent: 0.0,
             seat: None,
+            served: false,
         };
         if self.shop_active() {
             self.on_arrival(&mut guest);
@@ -1976,6 +1990,7 @@ impl Game {
                 g.spent += price;
                 g.waiting = 0;
                 g.busy = Some((u, time, s));
+                g.served = true;
                 self.events.push(Event::Serve {
                     guest: g.id,
                     service: sv.id,
@@ -1994,16 +2009,64 @@ impl Game {
                 g.waiting += 1;
                 g.mood = (g.mood - 0.01).max(0.0);
                 if f64::from(g.waiting) >= f64::from(def.patience) * self.fx.patience {
-                    self.leave(
-                        i,
-                        &format!("no {} to be had", self.rs.needs[need].name.to_lowercase()),
-                        true,
-                    );
+                    let why = format!("no {} to be had", self.rs.needs[need].name.to_lowercase());
+                    match self.rs.inn.turned_away {
+                        Some(cost) if !self.guests[i].served && self.full_house(cell, need, i) => {
+                            self.turn_away(i, &why, cost)
+                        }
+                        _ => self.leave(i, &why, true),
+                    }
                     return false;
                 }
             }
         }
         true
+    }
+
+    /// Whether every unit in reach that would give guest `gi` something for `need` (stock, menu,
+    /// price and all) has no seat free for them: a full house.
+    fn full_house(&self, from: usize, need: usize, gi: usize) -> bool {
+        let start = self.place[from];
+        let mut seen = vec![false; self.graph.len()];
+        let mut q = VecDeque::from([start]);
+        seen[start] = true;
+        let g = &self.guests[gi];
+        let mut any = false;
+        while let Some(p) = q.pop_front() {
+            if let Some(u) = self.unit_at[self.cell_of[p]] {
+                if self.gb.units[u].alive {
+                    let gives = (0..self.rs.services.len())
+                        .any(|s| self.rs.services[s].need == need && self.can_give(u, s, g));
+                    if gives {
+                        if self.has_seat(u, gi) {
+                            return false;
+                        }
+                        any = true;
+                    }
+                    if p != start && self.rs.units[self.unit_kind[u]].blocks {
+                        continue;
+                    }
+                }
+            }
+            for &n in &self.graph[p] {
+                if !seen[n] {
+                    seen[n] = true;
+                    q.push_back(n);
+                }
+            }
+        }
+        any
+    }
+
+    /// A guest turned away at a full house: no review, the `turned-away` cost to the reputation.
+    fn turn_away(&mut self, i: usize, why: &str, cost: f64) {
+        let rep = self.rs.inn.reputation;
+        self.gb.accounts[0][rep] -= cost;
+        self.turned += 1;
+        self.leave(i, why, false);
+        if let Some(Event::Leave { turned, .. }) = self.events.last_mut() {
+            *turned = true;
+        }
     }
 
     fn leave(&mut self, i: usize, why: &str, review: bool) {
@@ -2054,6 +2117,7 @@ impl Game {
             z,
             spent: (g.spent * 100.0).round() / 100.0,
             cause,
+            turned: false,
         });
     }
 
@@ -2181,6 +2245,7 @@ impl Game {
             mode: self.mode,
             grid: [self.width, self.height, self.levels],
             stats: self.stats.clone(),
+            turned: self.turned,
             shop: self.shop_view(),
             menu: self.menu_view(),
         }
@@ -2355,6 +2420,9 @@ pub struct Snapshot {
     /// Width, height and levels of this game's grid.
     pub grid: [usize; 3],
     pub stats: Stats,
+    /// Guests turned away at a full house this season (rulesets with `turned-away` only).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub turned: u32,
     /// The workshop: date, stock, markets, sites, staff (rulesets with workshop blocks only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shop: Option<ShopView>,

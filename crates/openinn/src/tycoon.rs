@@ -782,6 +782,7 @@ impl Game {
             nights_done: self.nights_done,
             over: false,
             stats: self.stats.clone(),
+            turned: self.turned,
             commands: Vec::new(),
             events: Vec::new(),
             idle: None,

@@ -186,6 +186,10 @@ pub struct InnDef {
     /// score drops by `walk` per step away and rises by `mood` times the mood a tick its cell
     /// gives the guest (their likes less their dislikes there).
     pub seating: (f64, f64),
+    /// What a guest turned away costs the reputation (`turned-away <reputation>`): one who leaves
+    /// without ever being served because every seat that would give them what they came for is
+    /// taken. Without the line they leave with a review like anyone else.
+    pub turned_away: Option<f64>,
     /// The part of a unit's cost that comes back when it is removed (sold).
     pub refund: f64,
 }
@@ -1056,6 +1060,8 @@ fn inn(rs: &mut Ruleset, f: &str, b: &Block) -> Result<(), Error> {
             "move" => d.move_cost = number(f, l, 1)?.max(0.0),
             // seating 0.05 100: points lost per step, points per unit of mood a tick
             "seating" => d.seating = (number(f, l, 1)?.max(0.0), number(f, l, 2)?.max(0.0)),
+            // turned-away 0.02: reputation lost per guest turned away at a full house
+            "turned-away" => d.turned_away = Some(number(f, l, 1)?.max(0.0)),
             "refund" => d.refund = number(f, l, 1)?.clamp(0.0, 1.0),
             _ => return Err(unknown(f, b, l)),
         }
@@ -1736,6 +1742,9 @@ impl Ruleset {
         });
         if self.craft.active() {
             v["craft"] = crate::craft::catalog(self);
+        }
+        if let Some(cost) = self.inn.turned_away {
+            v["inn"]["turned_away"] = json!(cost);
         }
         v
     }

@@ -119,6 +119,8 @@ guest the most mood).
   upgrades, actions, milestones, prestiges), with its `offline_max`; `prices`: each service's
   price now (before combos); `locked`: units, rooms and combos not unlocked yet; `run`: how many times the inn was sold;
 * `stats`: `{arrived, served, happy, angry, earned}` for the season.
+* `turned` (rulesets with `turned-away`, when not 0): guests turned away at a full house this
+  season; their `leave` events carry `turned: true`.
 * `shop` (rulesets with workshop blocks only): `year`, `season`, `season_name`, `season_day`,
   `season_days`, `time` (work time left today), `lots` (each `{id, kind, item, name, qty, age,
   keeps, spoiled, from, day, false_known, poison, recipe, technique, quality, virtues, toxic,
