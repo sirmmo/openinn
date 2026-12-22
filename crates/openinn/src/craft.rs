@@ -1197,7 +1197,14 @@ pub fn catalog(rs: &Ruleset) -> serde_json::Value {
     };
     let refs = |r: &[RefDef]| -> Vec<serde_json::Value> {
         r.iter()
-            .map(|x| json!({ "label": x.label, "url": format!("https://{}", x.url) }))
+            .map(|x| {
+                let url = if x.url.contains("://") {
+                    x.url.clone()
+                } else {
+                    format!("https://{}", x.url)
+                };
+                json!({ "label": x.label, "url": url })
+            })
             .collect()
     };
     let named = |v: &[f64],

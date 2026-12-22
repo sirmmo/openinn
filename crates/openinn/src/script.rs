@@ -519,8 +519,10 @@ pub fn load(all: &[(String, String)]) -> Result<Ruleset, Error> {
     kinds.extend_from_slice(&HOST_KINDS);
     let mut blocks: Vec<(String, Block)> = Vec::new();
     for (name, text) in files {
-        for b in split_blocks(name, tokenize(text), &kinds)? {
+        let source: Vec<&str> = text.lines().collect();
+        for mut b in split_blocks(name, tokenize(text), &kinds)? {
             if HOST_KINDS.contains(&b.kind.as_str()) {
+                keep_free_text(&mut b, &source);
                 blocks.push((name.clone(), b));
             }
         }
@@ -627,6 +629,42 @@ pub fn load_dir(dir: &std::path::Path) -> Result<Ruleset, Error> {
 }
 
 // ---------- helpers ----------
+
+/// Whether a line of an OpenInn block holds free text after its key (or after its first few
+/// words): words for people, addresses, credits. Such a line keeps `//`, which GlassBox's
+/// tokeniser takes for a comment, so `https://...` survives; `#` still starts a comment. Lines
+/// that hold ids, numbers or expressions keep GlassBox's rule.
+fn is_free_text(kind: &str, key: &str) -> bool {
+    kind == "look"
+        || matches!(
+            (kind, key),
+            (_, "name" | "text")
+                | ("unit" | "guest", "model")
+                | ("room", "finish")
+                | ("calendar", "season")
+                | ("ingredient", "kind")
+                | ("technique", "form")
+                | ("recipe", "source")
+                | ("ingredient" | "recipe", "ref")
+        )
+}
+
+/// Reads a block's free-text lines again from their source line, cutting only at `#`.
+fn keep_free_text(b: &mut Block, source: &[&str]) {
+    for l in &mut b.lines {
+        if !is_free_text(&b.kind, &l.words[0]) {
+            continue;
+        }
+        let Some(raw) = source.get(l.no - 1) else {
+            continue;
+        };
+        let raw = raw.split('#').next().unwrap_or("");
+        let words: Vec<String> = raw.split_whitespace().map(str::to_string).collect();
+        if words.first() == l.words.first() {
+            l.words = words;
+        }
+    }
+}
 
 fn err(f: &str, l: &Line, m: impl Into<String>) -> Error {
     Error::new(f, l.no, m)

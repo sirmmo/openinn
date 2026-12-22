@@ -9,8 +9,12 @@ kind name
 end
 ```
 
-`#` and `//` start comments (so colours are written without `#`: `colour b5734a`). Blocks of
-GlassBox kinds (`unitRule`, `mapRule`, `agentRule`, `rule`) are compiled by the
+`#` and `//` start comments (so colours are written without `#`: `colour b5734a`), except that
+free text keeps `//`, so it can hold addresses: every line of the `look`, and `name`, `text`,
+`model`, `source`, `kind`, `form`, `ref`, a calendar's `season` and a room's `finish` lines.
+There only `#` starts a comment.
+
+Blocks of GlassBox kinds (`unitRule`, `mapRule`, `agentRule`, `rule`) are compiled by the
 [glassbox](https://crates.io/crates/glassbox) crate; see Lilienstern's SCRIPTING.md for them.
 OpenInn's own kinds are below. All OpenInn declarations are read before the GlassBox rules, so a
 `unitRule` may name a unit declared in any file. Every error names its file and line.
@@ -349,10 +353,11 @@ ingredient cannella
 end
 ```
 
-`ref` lines are for the client (the catalog gives them as `{label, url}`, with `https://` in
-front): a ruleset cannot hold `//` or `#`, which start comments, so the address is written
-without its scheme, and `_` in a label is a space. A dataset of ingredients with their
-references is best generated into its own `.inn` file by a script, as Spezieria's is.
+`ref` lines are for the client (the catalog gives them as `{label, url}`): the address may be
+written whole (`https://www.wikidata.org/wiki/Q28165`) or without its scheme, and then gets
+`https://` in front. It cannot hold `#`, which starts a comment. `_` in a label is a space. A
+dataset of ingredients with their references is best generated into its own `.inn` file by a
+script, as Spezieria's is.
 
 ### technique
 

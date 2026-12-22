@@ -62,6 +62,23 @@ test('the 3d block: the floors and the furniture as the ruleset\'s models, all w
   }
 });
 
+test('the credits come out whole, addresses and all', () => {
+  for (const id of ['village-inn', 'dungeon-inn', 'slow-orbit']) {
+    const { view, catalog } = fixture(id);
+    const { credits } = toFoundryScene(view, catalog, { level: 0, base: BASE })['3d'];
+    assert.ok(Object.keys(credits).length > 0, `${id} has credits`);
+    for (const [k, c] of Object.entries(credits)) {
+      assert.match(c.text, /\(https:\/\/[^ ]+\)/, `${id}: ${k} keeps its address`);
+      assert.match(c.text, /CC0$/, `${id}: ${k} is not cut short`);
+    }
+  }
+  const { view, catalog } = fixture('village-inn');
+  const { credits } = toFoundryScene(view, catalog, { level: 0, base: BASE })['3d'];
+  assert.equal(credits.kaykit.text, "KayKit Dungeon Pack by Kay Lousberg (https://www.kaylousberg.com), CC0; its mushrooms from Kenney's Nature Kit (https://kenney.nl), CC0");
+  // model-base, read from the look as the engine gives it
+  assert.equal(lookOf({ 'model-base': 'https://ingmmo.com/nagori/' }).base, 'https://ingmmo.com/nagori/');
+});
+
 test('the furniture stands where the view stands it: turned with the unit, its back to a wall', () => {
   const look = { models: 'kaykit gltf', furniture: '1', 'licence-kaykit': 'CC0 KayKit' };
   const catalog = {
