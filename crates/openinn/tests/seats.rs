@@ -121,12 +121,13 @@ fn seat_anchors_name_seating_units() {
             for a in anchors {
                 let parts: Vec<&str> = a.split(':').collect();
                 assert!(
-                    (2..=4).contains(&parts.len())
-                        && parts
-                            .iter()
-                            .enumerate()
-                            .all(|(i, p)| (i == 2 && p.is_empty()) || p.parse::<f64>().is_ok()),
-                    "{}: look {key}: {a} is not x:z:degrees:y",
+                    (2..=5).contains(&parts.len())
+                        && parts.iter().enumerate().all(|(i, p)| {
+                            (i == 2 && p.is_empty())
+                                || (i == 4 && *p == "stand")
+                                || p.parse::<f64>().is_ok()
+                        }),
+                    "{}: look {key}: {a} is not x:z:degrees:y[:stand]",
                     dir.display()
                 );
             }

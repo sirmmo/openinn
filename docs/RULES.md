@@ -111,7 +111,8 @@ where there is a door. Taking such a door away (`unwall`) closes the gap again. 
 In the view an outdoor room has no walls; an indoor room next to it is drawn with its outer wall
 on that side, except where a wall or door stands on the edge. A **covered** one has a see-through
 canopy overhead, an eave along each open edge (towards cells that are not dug: the street) and a
-column at each end of it: the look's `column` model, or a plain post (see `look`).
+column at each end of it: the look's `column` model, or a plain post, and between them the
+look's `arch` model, if it names one (an arcade; see `look`).
 
 ## unit
 
@@ -744,6 +745,7 @@ look station
     style style.css            # a stylesheet for the page, in the ruleset's folder
     achievements achievements.json triggers.json   # achievements: see below
     column column-stone 1      # covered outdoor rooms: the column model, and its scale
+    arch arch-brick 1          # and an arch between each edge's two columns (spanning x)
     canopy 6b5a4a 1.25         # and their canopy: colour, height in cells
 end
 ```
@@ -857,7 +859,8 @@ model hint's parts (before the unit turns; towards the wall behind is −z). `de
 the seated guest faces, as a model part's turn (0 faces +z; a chair drawn at `chair:0:-0.3:0`
 faces the table at the centre, so its seat is `0:-0.3:0`); left empty (`0:-0.3::0.24`), the guest
 faces the cell's centre. `y` is the height they sit at: the seat's top, for guests whose `sit`
-clip sits on the floor (Kenney's Mini Characters).
+clip sits on the floor (Kenney's Mini Characters). A fifth part, `stand`, makes the anchor a
+place to stand at, as at a standing table (`0:-0.3:0:0:stand`): the guest stands there instead.
 
 ```text
 look dungeon

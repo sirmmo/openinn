@@ -53,6 +53,7 @@ function readLook(raw = {}) {
     level: num(w('level')[0], 7),
     // Covered outdoor rooms (a portico): columns on their open edges, and a canopy overhead.
     column: w('column')[0] ? { name: w('column')[0], scale: num(w('column')[1], 1) } : null,
+    arch: w('arch')[0] ? { name: w('arch')[0], scale: num(w('arch')[1], 1) } : null,
     canopy: { colour: hex(w('canopy')[0], 0x6b5a4a), height: num(w('canopy')[1], 1.25) },
     seats: readSeats(raw),
   };
@@ -61,15 +62,16 @@ function readLook(raw = {}) {
 // `seats-<unit> x:z:degrees:y ...` lines: the chairs of a unit, one anchor per seat, in cells from
 // the cell's centre as in model hints (before the unit turns). A seated guest faces `degrees` (0 is
 // towards +z, the way a model part at 0 faces; left out, towards the cell's centre) and sits at
-// height y (in cells; the seat's top, for guests whose `sit` clip sits on the floor).
+// height y (in cells; the seat's top, for guests whose `sit` clip sits on the floor). A fifth part
+// `stand` makes it a place to stand at (a standing table, a bar rail): the guest stands there.
 function readSeats(raw) {
   const out = {};
   for (const [key, line] of Object.entries(raw)) {
     if (!key.startsWith('seats-')) continue;
     out[key.slice(6)] = String(line || '').split(/\s+/).filter(Boolean).map((t) => {
-      const [x, z, deg, y] = t.split(':');
+      const [x, z, deg, y, how] = t.split(':');
       const rot = deg === undefined || deg === '' || Number.isNaN(+deg) ? null : (+deg * Math.PI) / 180;
-      return { x: +x || 0, z: +z || 0, y: +y || 0, rot };
+      return { x: +x || 0, z: +z || 0, y: +y || 0, rot, pose: how === 'stand' ? 'idle' : 'sit' };
     });
   }
   return out;
@@ -156,7 +158,7 @@ export class View {
     const loader = new GLTFLoader();
     levelStep = look.level * (inn.down ? -1 : 1);
     this.grid = [inn.width, inn.height, inn.levels];
-    const names = new Set([look.column?.name, look.wall, look.window?.name, look.decor?.name, look.entrance?.name, look.door].filter(Boolean));
+    const names = new Set([look.column?.name, look.arch?.name, look.wall, look.window?.name, look.decor?.name, look.entrance?.name, look.door].filter(Boolean));
     // Floors (a room's own and the finishes it can have) cast no shadows.
     const floors = new Set();
     for (const r of catalog.rooms) {
@@ -517,6 +519,14 @@ export class View {
       eave.position.set((dx * (CELL - 0.5)) / 2, h, (dz * (CELL - 0.5)) / 2);
       eave.castShadow = true;
       g.add(eave);
+      // An arch between the two columns (the look's `arch` model, its span along x): an arcade.
+      const arch = look.arch && this.model(look.arch.name);
+      if (arch) {
+        arch.scale.setScalar(look.scale * look.arch.scale);
+        arch.rotation.y = dx ? Math.PI / 2 : 0;
+        arch.position.set((dx * CELL * 0.9) / 2, 0, (dz * CELL * 0.9) / 2);
+        g.add(arch);
+      }
       // Columns at the edge's two ends (a neighbour along the edge draws its own: they meet).
       for (const s of [-1, 1]) {
         const x = dx ? (dx * CELL) / 2 * 0.9 : (s * CELL) / 2 * 0.9;
@@ -583,10 +593,10 @@ export class View {
       // New, or taking the stairs: no gliding between levels.
       if (fresh || v.data.z !== g.z) {
         v.obj.position.copy(spot);
-        v.moves = [{ to: spot, dur: 0, play: pose ? 'sit' : g.busy ? 'sit' : 'idle', rot: pose?.rot }];
+        v.moves = [{ to: spot, dur: 0, play: pose ? pose.play : g.busy ? 'sit' : 'idle', rot: pose?.rot }];
       } else if (pose && v.seat === seatId) {
         // On their chair already (or still on the way to it).
-        if (!v.moves.length) v.moves = [{ to: spot, dur: 0.15, play: 'sit', rot: pose.rot }];
+        if (!v.moves.length) v.moves = [{ to: spot, dur: 0.15, play: pose.play, rot: pose.rot }];
       } else {
         v.moves = [];
         const from = v.obj.position.clone();
@@ -599,7 +609,7 @@ export class View {
           // To the chair on foot, then up onto it, facing the table.
           const foot = spot.clone().setY(levelY(g.z));
           v.moves.push({ to: foot, dur: walk, play: from.distanceTo(foot) > 0.2 ? 'walk' : 'idle', rot: 'travel' });
-          v.moves.push({ to: spot, dur: 0.18, play: 'sit', rot: pose.rot });
+          v.moves.push({ to: spot, dur: 0.18, play: pose.play, rot: pose.rot });
         } else {
           const moving = from.distanceTo(spot) > 0.2;
           v.moves.push({ to: spot, dur: this.tickTime, play: g.busy ? 'sit' : moving ? 'walk' : 'idle', rot: moving ? 'travel' : undefined });
@@ -671,7 +681,7 @@ export class View {
     const centre = cellCenter(g.x, g.y, g.z);
     const pos = centre.clone().add(new THREE.Vector3(lx * c + lz * s, a.y * CELL, -lx * s + lz * c));
     const rot = a.rot === null ? Math.atan2(centre.x - pos.x, centre.z - pos.z) : th + a.rot;
-    return { pos, rot };
+    return { pos, rot, play: a.pose };
   }
 
   makeGuest(g) {
