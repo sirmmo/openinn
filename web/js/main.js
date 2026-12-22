@@ -29,6 +29,7 @@ const names = new Map(); // guest id -> kind id
 
 async function boot() {
   view = new View($('scene'));
+  view.setVariety(variedGuests());
   $('loadsub').textContent = 'Waking the innkeeper…';
   [engine, files] = await Promise.all([Engine.load('openinn.wasm'), fetchRuleset(GAME)]);
   let saved = null;
@@ -54,6 +55,7 @@ async function boot() {
     return;
   }
   catalog = res.catalog;
+  view.setSeed(seed);
   $('loadsub').textContent = `${look.loading || 'Setting the tables'}…`;
   // Achievements start before the game is shown: on Wavedash, openachievements reads the
   // player's stats once WavedashHook.ready() has called Wavedash.init().
@@ -103,6 +105,16 @@ async function dress() {
   }
 }
 
+// Varied guests (a setting for every OpenInn game): on unless the player turned it off.
+const VARIED_KEY = 'openinn:varied-guests';
+function variedGuests() {
+  try { return localStorage.getItem(VARIED_KEY) !== 'off'; } catch { return true; }
+}
+
+function showVaried() {
+  $('mVaried').firstChild.textContent = `Varied guests: ${view.varied ? 'on' : 'off'}`;
+}
+
 function newSeed() {
   const w = (look.seeds || 'inn tankard lantern barrel stool').split(/\s+/);
   return `${w[Math.floor(Math.random() * w.length)]}-${Math.floor(Math.random() * 9000 + 1000)}`;
@@ -122,6 +134,7 @@ function restart(seed = newSeed(), commands = null) {
   }
   names.clear();
   selected = null;
+  view.setSeed(seed);
   $('log').innerHTML = '';
   $('over').hidden = true;
   view.guests.forEach((g) => view.scene.remove(g.obj));
@@ -322,6 +335,12 @@ function setupHud() {
     toast('Exported in the format of watabou\'s Dwellings');
   };
   $('mImport').onclick = () => { $('menu').hidden = true; $('importFile').click(); };
+  showVaried();
+  $('mVaried').onclick = () => {
+    view.setVariety(!view.varied);
+    try { localStorage.setItem(VARIED_KEY, view.varied ? 'on' : 'off'); } catch { /* not kept */ }
+    showVaried();
+  };
   $('importFile').onchange = async (e) => {
     const file = e.target.files[0];
     e.target.value = '';

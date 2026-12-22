@@ -1274,4 +1274,26 @@ look village
     seats-table 0:-0.32::0.125 0:0.32::0.125
     seats-draughts 0:-0.25::0.125 0:0.25::0.125
     seats-desk 0:0.2::0.125
+    # Varied guests (docs/RULES.md): each kind drawn from several of the Mini Characters, in
+    # colours of these palettes (the parts are in web/models/guests/dress.json), a little taller
+    # or shorter; scholars and merchants may wear glasses.
+    dress dress.json
+    cast-farmhand character-male-f character-male-a character-female-b character-female-f
+    cast-peddler character-male-g character-male-b character-female-d
+    cast-miller character-male-b character-worker character-male-f
+    cast-merchant character-male-d character-female-e character-female-f
+    cast-quarryman character-worker character-male-g
+    cast-bard character-female-c character-female-b character-female-d character-male-a
+    cast-pilgrim character-female-a character-male-b character-female-d
+    cast-scholar character-female-e character-male-e character-male-a
+    cast-messenger character-knight character-raider
+    palette-skin f6d5bd efc4a4 efc4a4 e3b08c e3b08c d39e78 c68a63 b0754f 93603f 7a4c32 5c3825
+    palette-hair 1f1b1a 1f1b1a 2e221c 3b2a20 4a3222 5e3d26 7a5233 9a6a3e c29a5b dcbf86 8a3f22 a8a29a
+    palette-top 7a3b2a 4a6a3a 8a7a4a 3e5a7a 6a2f3a c0a060 5a4a6a e0d8c0 a0522d 2f5a46 b05a4a
+    palette-bottom 4a3a2a 5b4636 6b5a3a 3a3a3a 7a6a50 4a4a52
+    palette-shoes 2a211c 3a2a20 5a3a26
+    palette-plume c0392b 2e6db4 e0b64a 2f8a4a e6e3dc
+    palette-tabard @plume 7a3b2a
+    vary 0.06 0.06 0.08
+    wear-glasses aid-glasses head 0:0.107:0.08 0.35 scholar merchant !character-male-a !character-male-e
 end

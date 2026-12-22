@@ -1002,4 +1002,24 @@ look station
     seats-starmap -0.4:0:90:0.19 0.4:0:270:0.19
     seats-arcade 0:0.3:180:0.17
     seats-simrig 0:0.15:180:0.2
+    # Varied guests (docs/RULES.md): each kind drawn from several of the Mini Characters, in
+    # colours of these palettes (the parts are in web/models/guests/dress.json), a little taller
+    # or shorter; tourists bring a suitcase aboard.
+    dress dress.json
+    cast-pilot character-female-a character-female-b character-female-f character-male-d character-male-a
+    cast-miner character-worker character-male-g character-male-b
+    cast-smuggler character-raider character-male-g character-female-e
+    cast-tourist character-female-c character-female-b character-female-d character-male-f character-male-b
+    cast-salvager character-male-e character-worker character-male-f
+    cast-pilgrim character-male-a character-female-a character-female-d
+    palette-skin f6d5bd efc4a4 efc4a4 e3b08c e3b08c d39e78 c68a63 b0754f 93603f 7a4c32 5c3825
+    palette-skin-envoy 9b6fd0 6fa0d0 6fc08a d06fa0 a0a0d8 c0a060
+    palette-hair 1f1b1a 1f1b1a 2e221c 3b2a20 4a3222 5e3d26 7a5233 9a6a3e c29a5b dcbf86 8a3f22 a8a29a 3f7fbf 9b6fd0
+    palette-top e6e3dc 7d8088 2e3a59 d9772f 3f7fbf 26272b 5a6a7a c4413a 2f6f6e 8fb0d0
+    palette-bottom 2e3a59 26272b 5a6a7a 3a3c42 7d8088 d9772f
+    palette-shoes 222222 e6e3dc 5a6a7a 3a3c42
+    palette-paint a0a8c9 d0d4dc e0b64a 6f8faf c4413a 5a6a7a 8fb08a
+    vary 0.06 0.06 0.08
+    wear-glasses aid-glasses head 0:0.107:0.08 0.2 pilot salvager pilgrim !character-male-a !character-male-e
+    wear-suitcase item-luggage-upright floor -0.32:0:0.05 0.6 tourist pilgrim
 end

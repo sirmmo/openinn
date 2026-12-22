@@ -1121,4 +1121,26 @@ look dungeon
     seats-cardtable 0:-0.25::0.125 0:0.25::0.125
     seats-dicetable 0:-0.33::0.125 0.3:0.2::0.125 -0.3:0.2::0.125
     seats-desk 0:0.2::0.125
+    # Varied guests (docs/RULES.md): each kind drawn from several of the Mini Characters, in
+    # colours of these palettes (the parts are in web/models/guests/dress.json), a little taller
+    # or shorter; scholars may wear glasses.
+    dress dress.json
+    cast-adventurer character-knight character-raider
+    cast-dwarf character-worker character-male-g character-male-b
+    cast-wizard character-female-c character-female-d character-female-b
+    cast-gambler character-male-d character-male-a character-female-f character-male-c
+    cast-delver character-raider character-male-f character-female-e
+    cast-pilgrim character-female-a character-female-b character-male-b character-female-d
+    cast-scholar character-male-e character-male-a character-female-e
+    palette-skin f6d5bd efc4a4 efc4a4 e3b08c e3b08c d39e78 c68a63 b0754f 93603f 7a4c32 5c3825
+    palette-skin-goblin 5d8a3a 6f9a45 4f7a3a 7aa050 8a9a3a 6a8a5a
+    palette-hair 1f1b1a 1f1b1a 2e221c 3b2a20 4a3222 5e3d26 7a5233 9a6a3e c29a5b dcbf86 8a3f22 a8a29a
+    palette-top 6b3b2a 4a5a3a 7a6a4a 3e4a6a 6a2f3a 8a7a5a 5a4a6a 2f3f2f a0522d 8a8478
+    palette-top-wizard 3b2f6b 2a3d6b 5a2a5a 2f4f4f 6b2f3a 1f2a4a 4a3a7a
+    palette-bottom 4a3a2a 5b4636 3a3a3a 6b5a3a 2f2a26 4a4a52
+    palette-shoes 2a211c 3a2a20 5a3a26 4a4a4a
+    palette-plume c0392b 2e6db4 e0b64a 2f8a4a e6e3dc 7a3a8a
+    palette-tabard @plume 6b3b2a 3e4a6a
+    vary 0.06 0.06 0.08
+    wear-glasses aid-glasses head 0:0.107:0.08 0.4 scholar gambler !character-male-a !character-male-e
 end

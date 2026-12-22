@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from '../vendor/jsm/utils/SkeletonUtils.js';
+import { readCast, pickLook, castModels, wearModels, covers } from './cast.js';
 
 export const CELL = 4;
 const GUEST_SCALE = 2.6;
@@ -129,6 +130,14 @@ export class View {
     this.clock = new THREE.Clock();
     this.tickTime = 0.25; // seconds per engine tick, set by the page
     this.sinceTick = 0;
+    // Varied guests (cast.js): drawn from the game's seed and each guest's id; the page sets
+    // both (setSeed, setVariety). Off, every guest of a kind is its one model, as it comes.
+    this.seed = '';
+    this.varied = true;
+    this.dressed = new Map(); // "model|mesh|colours" -> a geometry with the colours in it
+    this.dressMats = new Map(); // material uuid -> its copy that takes vertex colours
+    this.parts = new Map(); // "model|mesh" -> which vertex is which part (skin, hair...)
+    this.pixels = new Map(); // a palette texture's image -> its pixels
 
     const hover = new THREE.Mesh(
       new THREE.PlaneGeometry(CELL * 0.96, CELL * 0.96).rotateX(-Math.PI / 2),
@@ -166,7 +175,18 @@ export class View {
     }
     for (const n of floors) names.add(n);
     for (const u of catalog.units) for (const p of parts(u.model)) names.add(p.name);
-    const guests = new Set(catalog.guests.map((g) => g.model).filter(Boolean));
+    // Who the guests can be (cast.js): every model of every cast, and what they may wear.
+    let dressFile = null;
+    if (catalog.look?.dress) {
+      try {
+        const r = await fetch(`models/${look.cdir}/${catalog.look.dress}`);
+        if (r.ok) dressFile = await r.json();
+      } catch (e) {
+        console.warn('no dress map', e);
+      }
+    }
+    this.cast = readCast(catalog.look, catalog.guests, dressFile);
+    const guests = new Set([...catalog.guests.map((g) => g.model), ...castModels(this.cast), ...wearModels(this.cast)].filter(Boolean));
     const jobs = [
       // A name with a folder (`ruins/Statue_Fox`) is a model of another pack: web/models/ruins/Statue_Fox.glb.
       ...[...names].map((m) => [m, m.includes('/') ? `models/${m}${/\.\w+$/.test(m) ? '' : '.glb'}` : `models/${look.dir}/${m}.${look.ext}`]),
@@ -608,7 +628,8 @@ export class View {
         if (pose) {
           // To the chair on foot, then up onto it, facing the table.
           const foot = spot.clone().setY(levelY(g.z));
-          v.moves.push({ to: foot, dur: walk, play: from.distanceTo(foot) > 0.2 ? 'walk' : 'idle', rot: 'travel' });
+          // A brisker walker is there a little sooner (never later than the tick allows).
+          v.moves.push({ to: foot, dur: walk * Math.min(1, 1 / (v.look?.pace || 1)), play: from.distanceTo(foot) > 0.2 ? 'walk' : 'idle', rot: 'travel' });
           v.moves.push({ to: spot, dur: 0.18, play: pose.play, rot: pose.rot });
         } else {
           const moving = from.distanceTo(spot) > 0.2;
@@ -684,13 +705,65 @@ export class View {
     return { pos, rot, play: a.pose };
   }
 
+  // The page's game seed: the guests' looks follow it (and the guest ids).
+  setSeed(seed) {
+    seed = String(seed ?? '');
+    if (seed === this.seed) return;
+    this.seed = seed;
+    // Another game: its guests are made anew at the next sync.
+    for (const v of this.guests.values()) this.scene.remove(v.obj);
+    this.guests.clear();
+  }
+
+  // Varied guests on or off (a setting of the page).
+  setVariety(on) {
+    if (!!on === this.varied) return;
+    this.varied = !!on;
+    this.redrawGuests();
+  }
+
+  // Every guest made again, where they are, as they now look.
+  redrawGuests() {
+    for (const v of this.guests.values()) this.scene.remove(v.obj);
+    this.guests.clear();
+    if (this.view && this.catalog) this.syncGuests(this.view);
+  }
+
+  // How a guest looks (cast.js): their model, colours, size, pace and what they wear; with
+  // variety off, or for a model that did not load, their kind's model as it comes.
+  guestLook(g, kind) {
+    const plain = { model: kind?.model, colours: {}, height: 1, width: 1, pace: 1, wear: [] };
+    if (!this.varied || !this.cast) return plain;
+    const look = pickLook(this.cast, this.seed, g);
+    return this.templates[look.model] ? look : { ...plain, height: look.height, width: look.width, pace: look.pace };
+  }
+
   makeGuest(g) {
     const kind = this.catalog.guests.find((k) => k.id === g.kind);
-    const t = this.templates[kind?.model];
+    const look = this.guestLook(g, kind);
+    const t = this.templates[look.model];
     if (!t) return null;
     const obj = new THREE.Group();
     const body = cloneSkinned(t);
-    body.scale.setScalar(GUEST_SCALE);
+    // Taller or shorter, wider or narrower, from the feet (or the seat) up: a seated guest's
+    // hips stay on the seat.
+    body.scale.set(GUEST_SCALE * look.width, GUEST_SCALE * look.height, GUEST_SCALE * look.width);
+    if (Object.keys(look.colours).length) this.dress(t, body, look);
+    // What they wear or carry: on a bone of the model (glasses on the head), or on the floor
+    // beside them (`floor`: a suitcase), which stays on the floor when they sit.
+    const floor = [];
+    for (const a of look.wear) {
+      const bone = a.bone === 'floor' ? obj : body.getObjectByName(a.bone);
+      const m = bone && this.model(a.model);
+      if (!m) continue;
+      const k = a.bone === 'floor' ? GUEST_SCALE * look.width : 1;
+      m.position.set(a.x * k, a.y * k, a.z * k);
+      m.rotation.y = a.rot;
+      m.scale.setScalar(a.scale * k);
+      m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      bone.add(m);
+      if (a.bone === 'floor') floor.push({ obj: m, y: a.y * k });
+    }
     obj.add(body);
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.75, 1.0, 24).rotateX(-Math.PI / 2),
@@ -698,13 +771,141 @@ export class View {
     );
     ring.position.y = 0.12;
     obj.add(ring);
-    obj.userData.guest = g.id;
-    body.traverse((o) => { o.userData.guest = g.id; });
+    obj.traverse((o) => { o.userData.guest = g.id; });
     this.scene.add(obj);
     const mixer = new THREE.AnimationMixer(body);
     const actions = {};
-    for (const clip of this.clips[kind.model] || []) actions[clip.name] = mixer.clipAction(clip);
-    return { obj, body, ring, mixer, actions, current: null, moves: [], seat: null };
+    for (const clip of this.clips[look.model] || []) actions[clip.name] = mixer.clipAction(clip);
+    // Some walk a little faster than others: their stride, and the walk to a chair.
+    if (actions.walk) actions.walk.timeScale = look.pace;
+    return { obj, body, ring, mixer, actions, current: null, moves: [], seat: null, look, floor };
+  }
+
+  // A guest in their own colours: each mesh gets a geometry with vertex colours that turn the
+  // parts the dress map names (skin, hair, top...) to the colours picked, and a copy of its
+  // material that reads them. Guests in the same colours share the geometry; every guest of a
+  // model shares the material: no more draw calls, and no new textures.
+  dress(template, body, look) {
+    const meshes = [];
+    template.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    let index = -1;
+    body.traverse((o) => {
+      if (!o.isMesh) return;
+      index += 1;
+      const src = meshes[index];
+      const parts = src && this.partsOf(look.model, index, src);
+      if (!parts) return;
+      const used = parts.roles.filter((r) => look.colours[r]);
+      if (!used.length) return;
+      const key = `${look.model}|${index}|${used.map((r) => `${r}:${look.colours[r]}`).join(',')}`;
+      let geo = this.dressed.get(key);
+      if (!geo) {
+        geo = dressedGeometry(src.geometry, parts, look.colours);
+        this.dressed.set(key, geo);
+      }
+      o.geometry = geo;
+      o.material = this.dressMaterial(o.material);
+    });
+  }
+
+  dressMaterial(mat) {
+    if (Array.isArray(mat)) return mat.map((m) => this.dressMaterial(m));
+    let m = this.dressMats.get(mat.uuid);
+    if (!m) {
+      m = mat.clone();
+      m.vertexColors = true;
+      this.dressMats.set(mat.uuid, m);
+    }
+    return m;
+  }
+
+  // Which vertex of a model's mesh is which part, from the dress map: by the cell of the palette
+  // texture it reads (and the bone it follows, when the map says), or by its material's name for
+  // a model without one. With each vertex, the colour it has now and how light it is against
+  // its cell's middle, so a part keeps its shading in a new colour.
+  partsOf(model, index, mesh) {
+    const key = `${model}|${index}`;
+    if (this.parts.has(key)) return this.parts.get(key);
+    const entries = this.cast?.dress.models[model];
+    let out = null;
+    const geo = mesh.geometry;
+    const mat = Array.isArray(mesh.material) ? null : mesh.material;
+    // (A model with vertex colours of its own is left as it is.)
+    if (entries?.length && mat && geo.attributes.position && !geo.attributes.color) {
+      const n = geo.attributes.position.count;
+      const uv = geo.attributes.uv;
+      const pix = mat.map && uv ? this.pixelsOf(mat.map.image) : null;
+      const [gx, gy] = this.cast.dress.grid;
+      const bones = mesh.isSkinnedMesh && geo.attributes.skinIndex && geo.attributes.skinWeight ? mesh.skeleton.bones : null;
+      const roles = [];
+      const role = new Int16Array(n).fill(-1);
+      const colour = new Float32Array(n * 3);
+      const shade = new Float32Array(n).fill(1);
+      const own = new THREE.Color().copy(mat.color || new THREE.Color(1, 1, 1));
+      const { regions } = this.cast.dress;
+      const pos = geo.attributes.position;
+      const at = (v) => [pos.getX(v), pos.getY(v), pos.getZ(v)];
+      for (let v = 0; v < n; v++) {
+        let bone = null;
+        if (bones) {
+          let best = 0;
+          for (let k = 0; k < 4; k++) {
+            const w = geo.attributes.skinWeight.getComponent(v, k);
+            if (w > best) { best = w; bone = bones[geo.attributes.skinIndex.getComponent(v, k)]?.name; }
+          }
+        }
+        let e;
+        if (pix) {
+          const u = uv.getX(v) - Math.floor(uv.getX(v));
+          const t = uv.getY(v) - Math.floor(uv.getY(v));
+          const cx = Math.min(gx - 1, Math.floor(u * gx));
+          const cy = Math.min(gy - 1, Math.floor(t * gy));
+          e = entries.find((d) => d.x === cx && d.y === cy && covers(d, bone, at(v), regions));
+          if (!e) continue;
+          const c = pix.at(u, t);
+          const mid = pix.at((cx + 0.5) / gx, (cy + 0.5) / gy);
+          colour.set([c[0] * own.r, c[1] * own.g, c[2] * own.b], v * 3);
+          shade[v] = luma(c) / Math.max(1e-4, luma(mid));
+        } else {
+          e = entries.find((d) => d.material === mat.name && covers(d, bone, at(v), regions));
+          if (!e) continue;
+          colour.set([own.r, own.g, own.b], v * 3);
+        }
+        if (!roles.includes(e.role)) roles.push(e.role);
+        role[v] = roles.indexOf(e.role);
+      }
+      out = roles.length ? { roles, role, colour, shade } : null;
+    }
+    this.parts.set(key, out);
+    return out;
+  }
+
+  // A palette texture's pixels, linear, read once: at(u, v) gives [r, g, b].
+  pixelsOf(image) {
+    if (!image) return null;
+    if (this.pixels.has(image)) return this.pixels.get(image);
+    let out = null;
+    try {
+      const w = image.width;
+      const h = image.height;
+      const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(image, 0, 0);
+      const data = ctx.getImageData(0, 0, w, h).data;
+      out = {
+        at(u, v) {
+          // glTF textures are not flipped: v grows downwards in the image.
+          const x = Math.min(w - 1, Math.max(0, Math.floor(u * w)));
+          const y = Math.min(h - 1, Math.max(0, Math.floor(v * h)));
+          const i = (y * w + x) * 4;
+          return [toLinear(data[i] / 255), toLinear(data[i + 1] / 255), toLinear(data[i + 2] / 255)];
+        },
+      };
+    } catch (e) {
+      console.warn('cannot read a palette texture', e);
+    }
+    this.pixels.set(image, out);
+    return out;
   }
 
   play(v, name) {
@@ -924,6 +1125,7 @@ export class View {
     for (const v of this.guests.values()) {
       this.stepGuest(v, dt);
       v.mixer.update(dt);
+      for (const f of v.floor) f.obj.position.y = levelY(v.data?.z || 0) - v.obj.position.y + f.y;
     }
     const now = this.clock.elapsedTime;
     for (const u of this.units.values()) {
@@ -943,6 +1145,43 @@ export class View {
     this.updateCamera();
     this.renderer.render(this.scene, this.camera);
   }
+}
+
+// sRGB to linear, and how light a linear colour looks.
+function toLinear(c) {
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+function luma(c) {
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
+// A copy of a geometry (sharing its buffers) with a colour per vertex: 1 where nothing changes,
+// and where a part changes colour, what turns the colour it has into the new one at its shade.
+function dressedGeometry(geo, parts, colours) {
+  const n = parts.role.length;
+  const out = new Float32Array(n * 3).fill(1);
+  const targets = parts.roles.map((r) => {
+    if (!colours[r]) return null;
+    const v = parseInt(colours[r], 16);
+    return [toLinear(((v >> 16) & 255) / 255), toLinear(((v >> 8) & 255) / 255), toLinear((v & 255) / 255)];
+  });
+  for (let v = 0; v < n; v++) {
+    const t = targets[parts.role[v]];
+    if (parts.role[v] < 0 || !t) continue;
+    for (let k = 0; k < 3; k++) {
+      const have = Math.max(0.004, parts.colour[v * 3 + k]);
+      out[v * 3 + k] = Math.min(40, (t[k] * parts.shade[v]) / have);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setIndex(geo.index);
+  for (const [name, attr] of Object.entries(geo.attributes)) if (name !== 'color') g.setAttribute(name, attr);
+  g.setAttribute('color', new THREE.BufferAttribute(out, 3));
+  for (const gr of geo.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
+  g.boundingBox = geo.boundingBox;
+  g.boundingSphere = geo.boundingSphere;
+  return g;
 }
 
 // Stars below and around the grid, for inns with nothing underneath.

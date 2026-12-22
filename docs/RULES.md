@@ -747,6 +747,7 @@ look station
     column column-stone 1      # covered outdoor rooms: the column model, and its scale
     arch arch-brick 1          # and an arch between each edge's two columns (spanning x)
     canopy 6b5a4a 1.25         # and their canopy: colour, height in cells
+    cast-pilot character-female-a character-male-d    # varied guests: see below
 end
 ```
 
@@ -872,6 +873,81 @@ Each guest takes the free anchor nearest them and keeps it while they stay in th
 the seat); two guests never share one. They walk to the chair, sit facing the table, and stand
 before walking off. Units without the line, or guests beyond its anchors, stand round the cell
 as before.
+
+## Varied guests
+
+Without more, every guest of a kind is its `model`, the same each time. The browser game can draw
+each guest as their own person instead: one of several models, in colours of the ruleset's
+palettes, a little taller or shorter, maybe in glasses. Everything comes from the game's seed and
+the guest's id, so the same game always shows the same people, and none of it reaches the rules,
+saves or fingerprints. Players can turn it off in the menu (*Varied guests*); off, a guest is their
+kind's model as it comes, as before.
+
+```text
+look station
+    dress dress.json                         # which parts of each model are which (below)
+    pool-crew character-female-a character-male-d character-female-f
+    cast-pilot @crew character-male-a        # a pilot is one of these four models
+    cast-tourist character-female-c character-female-b character-male-f
+    palette-skin f6d5bd e3b08c c68a63 93603f 5c3825    # colours for a part, for every kind
+    palette-hair 1f1b1a 3b2a20 7a5233 dcbf86 a8a29a
+    palette-top e6e3dc 2e3a59 d9772f 3f7fbf
+    palette-top-pilot 2e3a59 26272b @hivis   # for one kind, instead; @hivis: palette-hivis's colours
+    palette-hivis d9772f e0b64a
+    palette-bottom 2e3a59 26272b 5a6a7a
+    vary 0.06 0.06 0.08                      # height, width and walking pace, ± (the defaults)
+    wear-glasses aid-glasses head 0:0.107:0.08 0.2 pilot !character-male-a
+    wear-suitcase item-luggage-upright floor -0.32:0:0.05 0.6 tourist
+    pin-captain                              # this kind is a person: always looks the same
+    pin-envoy model:character-alien skin:9b6fd0 size:1.1 wear:glasses
+end
+```
+
+- `cast-<kind> <model>...` lists the models a guest of that kind may be; each guest is one of them
+  (a model twice is twice as likely). `pool-<name>` names a list that casts use as `@name`. A kind
+  without a cast line is its `model`.
+- `palette-<part> <colour>...` gives the colours a part of a guest is drawn in (`skin`, `hair`,
+  `top`, `bottom`, `shoes`, or any part the dress map names); `palette-<part>-<kind>` gives one
+  kind its own, instead. `@name` in a palette adds `palette-name`'s colours. A part without a
+  palette keeps the model's colour. A guest's clothes are picked apart: one colour head to foot
+  only when the palettes leave little else.
+- `vary <height> <width> <pace>`: how much guests differ in size and in their walk (0.06 is ±6%;
+  the defaults are 0.06 0.06 0.08). Sizes grow from the feet, so seated guests stay on their seats.
+- `wear-<name> <model> <bone> <x:y:z:degrees:scale> <chance> [<kind>...] [!<model>...]`: an
+  accessory, from the characters' folder, on a bone of the guest's model (at that place in the
+  bone's own units), or `floor`: on the floor beside them, where it stays when they sit (a
+  suitcase). Each guest of the kinds named (every kind, without) wears it at that chance, never on
+  the models after `!` (one with glasses of its own), and one thing per bone.
+- `pin-<kind> [model:<m>] [<part>:<colour>]... [size:<height>:<width>] [pace:<p>] [wear:<name>]...`
+  makes a kind a person (a regular with a name): always that model (its own `model` if not given),
+  those colours (the model's own for the parts not given), that size (1), and only what the line
+  says they wear.
+
+### The dress map
+
+Which parts of a model are skin, hair or clothes is the **dress map**: the `dress` line names a
+JSON file in the characters' folder, and `dress-<model>` lines in the look add to it or replace a
+model's entry. OpenInn's `web/models/guests/dress.json` maps Kenney's Mini Characters:
+
+```json
+{
+  "grid": [16, 4],
+  "regions": { "face": [-0.125, 0.38, 0.155, 0.125, 0.52, 0.175] },
+  "models": { "character-male-a": "skin:3:2 hair:7:3@head!face top:9:2 bottom:1:1 shoes:1:3" }
+}
+```
+
+Models whose colours come from one palette texture (Kenney's, KayKit's) are mapped by its cells:
+`part:x:y` is the cell in column x, row y of the texture divided into `grid` columns and rows (the
+look's `dress-grid 16 4` sets it too); `@head` or `@torso,arm` keeps a part to the vertices that
+follow those bones (`arm` is also `arm-left` and `arm-right`); `!face` leaves out the vertices
+inside a region, a box `[x0, y0, z0, x1, y1, z1]` in the mesh's own coordinates (in the look,
+`dress-region-face -0.125 0.38 0.155 0.125 0.52 0.175`): Kenney draws the eyes and mouth in the
+same dark grey as some hair. Models without a palette texture name their materials:
+`top:=Shirt`. A part keeps its shading in its new colour: the view gives each vertex a colour that
+turns its texture's colour into the new one, so guests share their model's textures and one
+material per model, and guests in the same colours share their geometry; there is one draw call
+more per guest only for what they wear.
 
 ## Model hints
 

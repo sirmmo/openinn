@@ -1,0 +1,39 @@
+{
+  "_about": "Kenney Mini Characters (CC0): which parts of each model are which, for OpenInn's varied guests (docs/RULES.md, Varied guests). A part is role:x:y, the cell (column, row) of Textures/colormap.png in a 16 x 4 grid, @bones it is limited to, !regions it leaves out (face: the eyes and mouth, drawn in the same dark grey as some hair).",
+  "grid": [
+    16,
+    4
+  ],
+  "regions": {
+    "face": [
+      -0.125,
+      0.38,
+      0.155,
+      0.125,
+      0.52,
+      0.175
+    ]
+  },
+  "models": {
+    "character-female-a": "skin:3:2 hair:7:3@head!face top:5:1 bottom:1:1@leg shoes:5:2",
+    "character-female-b": "skin:5:2 hair:1:2@head top:1:3@torso,arm bottom:5:1 shoes:7:3@leg",
+    "character-female-c": "skin:1:2 hair:3:3@head top:1:1 bottom:15:2@torso shoes:3:3@leg",
+    "character-female-d": "skin:5:2 hair:1:2@head top:3:3 shoes:7:3@leg",
+    "character-female-e": "skin:5:2 hair:7:3@head!face top:15:3@torso,arm bottom:7:3@leg",
+    "character-female-f": "skin:5:2 hair:3:2@head hair:1:2@head top:7:3@torso,arm bottom:1:1 shoes:5:1@leg",
+    "character-male-a": "skin:3:2 hair:7:3@head!face top:9:2 bottom:1:1 shoes:1:3",
+    "character-male-b": "skin:5:2 hair:1:2@head top:15:2 bottom:1:1 shoes:1:2@leg",
+    "character-male-c": "skin:5:2 hair:1:2@head",
+    "character-male-d": "skin:5:2 hair:1:2@head top:7:3@torso,arm bottom:7:3@leg",
+    "character-male-e": "skin:5:2 hair:3:2@head top:15:3@torso,arm bottom:1:3 shoes:3:3",
+    "character-male-f": "skin:1:2 hair:7:3@head!face top:9:2 top:5:2@arm bottom:5:2@leg shoes:3:3",
+    "character-male-g": "skin:5:2@head,arm hair:3:3@head top:5:3@torso,arm bottom:5:2@leg shoes:3:3@leg",
+    "character-worker": "skin:3:2 top:1:1 hair:7:3@head!face",
+    "character-alien": "skin:5:1 top:15:3 bottom:5:3",
+    "character-knight": "plume:1:1@head tabard:3:3",
+    "character-raider": "skin:5:2 hair:7:3@head!face top:9:2 bottom:3:2@leg shoes:1:1",
+    "character-robot": "paint:5:3",
+    "character-soldier": "skin:5:2@head",
+    "character-zombie": "skin:9:2 hair:7:3@head!face top:3:3 bottom:5:3"
+  }
+}
