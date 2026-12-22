@@ -136,6 +136,20 @@ A business adds `menu` (`{service, on, price, base}`) to the snapshot, and `crew
 name, skill, tired, on, fixed, train}`), `occasions` (today's) and `chill` (`[holds, cold stock]`)
 to `shop`; a cold lot has `chilled`.
 
+While a phase is open, a ruleset with crew adds `staff`: the crew on shift and what each is doing,
+for the view (`{id, name, staff, skill, tired, task, unit, at, guest, work, since}`). `task` is
+`work` (a unit rule took the member's work global at the unit `unit` standing on `at`: they are at
+the grill), `serve` (a service took it for `guest`, served at `unit`), `clear` (a guest who was
+served left `unit`) or `idle` (`unit` and `at`: the unit they last worked at tonight, if any);
+`work` names the global (`Kitchen`, `Floor`) and `since` is the phase tick the task began. A `work`
+lasts the rule's rate and a tick, a `serve` and a `clear` three ticks. Each piece of work goes to a
+free hand of a kind that works that global: one already at that unit, else the most specialised
+(the fewest work globals), the most of it, the lowest number; at most one at a unit; services
+before stations, and the station nobody has seen to longest first. Which unit took what comes from
+a dry run of GlassBox's unit rules on a copy of the state just before the step (the same rules in
+the same order on the same numbers, so it takes what the step takes); none of it feeds back into
+the game, and rulesets without crew never run it. It is in the snapshot, so in the fingerprint.
+
 The catalog's `craft` lists the workshop's blocks (calendar, axes, virtues, ingredients with
 their `refs`, techniques, recipes with their sources, ailments, markets, sites, staff,
 inspections, the workshop, and the units that grow or lock).

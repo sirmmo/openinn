@@ -24,5 +24,5 @@ pub use script::{
 pub use sim::{
     efficacy, CellView, Command, CrewView, Event, Fault, Forecast, Game, GuestView, LotView,
     MarketView, MenuView, Mode, OfferView, PlanAt, PlanCell, PlanWall, Preview, ShopStats,
-    ShopView, Side, SiteView, Snapshot, Stats, UnitView, WallView,
+    ShopView, Side, SiteView, Snapshot, StaffView, Stats, TaskKind, UnitView, WallView,
 };

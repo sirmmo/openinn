@@ -1,0 +1,152 @@
+# A small eating house for the crew's tasks (tests/staff.rs): a counter of seats, a kitchen behind
+# with a grill, a cold board and a sink, and a crew of four kinds: the owner does everything, a cook
+# cooks, a server carries, a dishwasher washes up.
+
+inn shop
+    name The Test Kitchen
+    grid 8 6
+    entrance 3 0 hall
+    money Cash
+    reputation Rep 1
+    start Cash 900
+    start Plates 6
+    nights 3
+    guests 10
+end
+
+phase day
+    name Day
+    build
+    set Open 0
+end
+
+phase night
+    name Night
+    length 80
+    open
+    night
+    set Open 1
+    arrive 0.25
+end
+
+room hall
+    name Hall
+    cost 5
+end
+
+room kitchen
+    name Kitchen
+    cost 8
+end
+
+need Hunger
+    name Hunger
+    urgent 40
+end
+
+unit seat
+    name Seat
+    in hall
+    cost 10
+    seats 2
+    hold
+end
+
+unit grill
+    name Grill
+    in kitchen
+    cost 30
+    seats 0
+    blocks
+end
+
+unit board
+    name Cold board
+    in kitchen
+    cost 20
+    seats 0
+    blocks
+end
+
+unit sink
+    name Sink
+    in kitchen
+    cost 20
+    seats 0
+    blocks
+end
+
+service dish
+    name A dish
+    at seat
+    need Hunger 60
+    global Dishes in 1
+    global Plates in 1
+    global Floor in 1
+    price 5
+    time 3
+end
+
+guest eater
+    name Eater
+    purse 30 40
+    stay 25 35
+    patience 25
+    need Hunger 3 50
+end
+
+staff owner
+    name Owner
+    global Owners
+    crew
+    skill 3 3
+    start 1
+    work Kitchen 0.4
+    work Floor 0.4
+    work Wash 0.2
+    names Emi
+    tire 0.3
+    rest 30
+end
+
+staff cook
+    name Cook
+    global Cooks
+    cost 20
+    wage 2
+    max 2
+    crew
+    skill 2 2
+    work Kitchen 0.6
+    tire 0.3
+    rest 30
+    names Aki Bea
+end
+
+staff server
+    name Server
+    global Servers
+    cost 20
+    wage 2
+    max 2
+    crew
+    skill 2 2
+    work Floor 0.7
+    tire 0.3
+    rest 30
+    names Cleo Dan
+end
+
+staff dishwasher
+    name Dishwasher
+    global Washers
+    cost 20
+    wage 2
+    max 1
+    crew
+    skill 2 2
+    work Wash 0.8
+    tire 0.3
+    rest 30
+    names Eli
+end

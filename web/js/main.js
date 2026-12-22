@@ -23,6 +23,7 @@ let unitRoom = ''; // the Furnish list shows units for this room ('' for all)
 let speed = 1;
 let timer = null;
 let selected = null; // guest id
+let selectedStaff = null; // crew member id
 const names = new Map(); // guest id -> kind id
 
 // ---------- start ----------
@@ -30,6 +31,7 @@ const names = new Map(); // guest id -> kind id
 async function boot() {
   view = new View($('scene'));
   view.setVariety(variedGuests());
+  view.setStaff(crewShown());
   $('loadsub').textContent = 'Waking the innkeeper…';
   [engine, files] = await Promise.all([Engine.load('openinn.wasm'), fetchRuleset(GAME)]);
   let saved = null;
@@ -111,6 +113,17 @@ function variedGuests() {
   try { return localStorage.getItem(VARIED_KEY) !== 'off'; } catch { return true; }
 }
 
+// The crew at work (rulesets with crew): drawn unless the player turned them off.
+const CREW_KEY = 'openinn:crew-shown';
+function crewShown() {
+  try { return localStorage.getItem(CREW_KEY) !== 'off'; } catch { return true; }
+}
+
+function showCrew() {
+  $('mCrew').hidden = !(catalog?.craft?.staff || []).some((k) => k.crew);
+  $('mCrew').firstChild.textContent = `Crew at work: ${view.showStaff ? 'on' : 'off'}`;
+}
+
 function showVaried() {
   $('mVaried').firstChild.textContent = `Varied guests: ${view.varied ? 'on' : 'off'}`;
 }
@@ -134,6 +147,7 @@ function restart(seed = newSeed(), commands = null) {
   }
   names.clear();
   selected = null;
+  selectedStaff = null;
   view.setSeed(seed);
   $('log').innerHTML = '';
   $('over').hidden = true;
@@ -336,6 +350,14 @@ function setupHud() {
   };
   $('mImport').onclick = () => { $('menu').hidden = true; $('importFile').click(); };
   showVaried();
+  showCrew();
+  $('mCrew').onclick = () => {
+    view.setStaff(!view.showStaff);
+    try { localStorage.setItem(CREW_KEY, view.showStaff ? 'on' : 'off'); } catch { /* not kept */ }
+    showCrew();
+    if (!view.showStaff) selectedStaff = null;
+    renderCard();
+  };
   $('mVaried').onclick = () => {
     view.setVariety(!view.varied);
     try { localStorage.setItem(VARIED_KEY, view.varied ? 'on' : 'off'); } catch { /* not kept */ }
@@ -605,14 +627,40 @@ function renderGuests() {
 
 function select(id) {
   selected = selected === id ? null : id;
+  selectedStaff = null;
   // Show the level the guest is on.
   const g = state.guests.find((x) => x.id === selected);
   if (g && g.z !== view.level) setLevel(g.z);
   renderGuests();
 }
 
+// What a crew member is doing, in words (the snapshot's `staff`).
+function staffDoing(m) {
+  const unit = m.unit && (catalog.units.find((u) => u.id === m.unit)?.name || m.unit);
+  if (m.task === 'work') return `at the ${unit.toLowerCase()}`;
+  if (m.task === 'serve') return `serving ${names.has(m.guest) ? guestName(names.get(m.guest)).toLowerCase() : 'a guest'}`;
+  if (m.task === 'clear') return `clearing the ${unit.toLowerCase()}`;
+  return unit ? `waiting by the ${unit.toLowerCase()}` : 'waiting';
+}
+
+function selectStaff(id) {
+  selectedStaff = selectedStaff === id ? null : id;
+  selected = null;
+  renderGuests();
+}
+
 function renderCard() {
   const card = $('guestCard');
+  const m = selectedStaff !== null && (state.staff || []).find((x) => x.id === selectedStaff);
+  if (m) {
+    const kind = catalog.craft?.staff?.find((k) => k.id === m.staff);
+    card.hidden = false;
+    card.innerHTML = `<h4>${m.name}</h4><div class="hint">${kind?.name || m.staff} · skill ${m.skill}</div>
+      <div class="hint">${staffDoing(m)}</div>
+      <div class="need"><span>Tiredness</span><span class="bar"><i class="${m.tired > 65 ? 'urgent' : ''}" style="width:${Math.min(100, m.tired)}%"></i></span></div>`;
+    return;
+  }
+  if (selectedStaff !== null && state && !state.staff?.length) selectedStaff = null;
   const g = state.guests.find((x) => x.id === selected);
   if (!g) {
     card.hidden = true;
@@ -928,8 +976,9 @@ function setupInput() {
 
 function click(x, y) {
   if (!state.build) {
-    const g = view.pickGuest(x, y);
-    if (g !== null) select(g);
+    const who = view.pickPerson(x, y);
+    if (who?.staff !== undefined) selectStaff(who.staff);
+    else if (who?.guest !== undefined) select(who.guest);
     return;
   }
   if (!tool) return;

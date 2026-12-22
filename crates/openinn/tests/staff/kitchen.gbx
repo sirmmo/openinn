@@ -1,0 +1,27 @@
+# The grill cooks dishes, the board cooks them cold, the sink washes plates: each with the crew's
+# hands (Kitchen, Wash) while the doors are open.
+unitRule grill_dish
+    appliesTo grill
+    rate 2
+    global Open atLeast 1
+    global Dishes less 3
+    global Kitchen in 1
+    global Dishes out 2
+end
+
+unitRule board_dish
+    appliesTo board
+    rate 3
+    global Open atLeast 1
+    global Dishes less 4
+    global Kitchen in 1
+    global Dishes out 1
+end
+
+unitRule wash
+    appliesTo sink
+    global Open atLeast 1
+    global Plates less 6
+    global Wash in 0.5
+    global Plates out 2
+end

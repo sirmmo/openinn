@@ -683,6 +683,8 @@ end
 
 Rules spend the work globals (`global Kitchen in 1`): a cook's hands are the kitchen's capacity.
 Commands: `hire`, `dismiss {staff, member?}`, `train {member}`, `shift {member, on}` (while building).
+The browser game draws the crew on shift at work, at the stations and serving the guests (see
+[The crew in the view](#the-crew-in-the-view)).
 
 ### occasion
 
@@ -948,6 +950,62 @@ same dark grey as some hair. Models without a palette texture name their materia
 turns its texture's colour into the new one, so guests share their model's textures and one
 material per model, and guests in the same colours share their geometry; there is one draw call
 more per guest only for what they wear.
+
+## The crew in the view
+
+A ruleset with crew (`crew` in a staff block) gets its people drawn at work while the doors are
+open: whoever is on shift, at the station the engine says they are working, carrying a dish to the
+guest they serve, clearing a seat a guest has left, or waiting. Off shift, not hired, or by day,
+nobody is drawn. What each is doing comes from the engine (the snapshot's `staff`, see
+[the engine](ENGINE.md#snapshot)): when a unit rule takes a crew work global at a unit (`global
+Kitchen in 1` at the grill), someone whose kind works that global is at that unit; when a service
+takes one (`global Floor in 1`), someone is serving that guest; the station nobody has seen to for
+longest comes first, so an owner alone goes from station to station. It is a picture of the work
+the rules did, never more: the rules, the dice and the guests are the same with it or without it.
+
+The crew walk a finer grid than the guests (half a unit a step): round the furniture, along the
+aisle behind a counter and between the stations, through doors but not walls. A guest they cannot
+reach (on a stool across the counter) is served from the nearest place they can stand. The crew
+are cast like guests (Varied guests, above): their kinds take `cast-`, `palette-…-<staff>`, `pin-`
+and `wear-` lines like guest kinds (a staff kind and a guest kind should not share an id), each
+member drawn from the seed and their number. A kind of crew without a cast or a pin is drawn from
+the `crew` line's models. The look adds:
+
+```text
+look nagori
+    crew character-male-a character-female-b      # crew kinds without a cast of their own
+    pin-owner model:character-female-f top:2f5a46 wear:workapron
+    palette-top-server 1d1d20 26272b
+    wear-workapron apron torso 0:0:0:0:1 1 cook dishwasher
+    work-grill 0:0.45:180                         # where a hand stands to work at a unit
+    serve-counter_seat -0.22:0.62:180 0.22:0.62:180   # where a guest there is served, per seat
+    post-owner counter_seat:0.5:0.62:180          # where an idle hand of the kind waits
+    post-cook grill fryer coldboard
+    pass coldboard grill fryer                    # where a server picks up the dish
+    carry tray torso 0:0.08:0.27:0:1              # what a server carries
+end
+```
+
+- `work-<unit> x:z[:degrees]`: where a hand stands to work at the unit, in cells from its centre
+  before it turns (as seats' anchors); `degrees` is the way they face (0 faces +z; left out,
+  towards the unit). Without the line, just in front of the unit (on its +z side, away from the
+  wall behind), facing it. They play the characters' `interact-right` clip there.
+- `serve-<unit> x:z[:degrees]...`: where a hand stands to serve a guest at the unit, one spot per
+  seat anchor (`seats-<unit>`, by the same order; one spot for all, if one is given). Without the
+  line, beside the guest's chair, facing them. A spot across a counter is the counter's other side:
+  the crew serve over it.
+- `post-<staff> <unit>[:x:z[:degrees]]...`: where an idle hand of that kind waits: at the first of
+  these units the inn has (of several of a kind, the one nearest their middle), at that spot (or
+  its work spot). An idle hand who last worked at a unit of this list tonight stays there. A kind
+  without the line stays at the unit they last worked, or waits at the entrance.
+- `pass <unit>[:x:z[:degrees]]...`: on the way to a guest with empty hands, a server first goes to
+  the nearest of these units and picks the dish up (`pick-up`), unless the guest is right there.
+- `carry <model> <bone> x:y:z:degrees:scale`: what a server carries (a model from the characters'
+  folder, on a bone, in its own units): shown from the pass to the guest, and from a cleared seat
+  back. They walk and stand with it in both hands (the walk's legs with `holding-both`'s arms).
+
+Every spot is taken to the nearest place a body fits, and no two of the crew end at the same spot.
+Players can hide the crew (fewer people to draw on a slow phone): the page's `setStaff(false)`.
 
 ## Model hints
 

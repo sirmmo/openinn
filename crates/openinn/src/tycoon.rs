@@ -7,6 +7,7 @@
 
 use serde::Serialize;
 
+use super::crewwork::Task;
 use super::workshop::What;
 use super::{CellView, Command, Event, Game};
 use crate::script::{ScoreTerm, Total};
@@ -28,6 +29,8 @@ pub(crate) struct Member {
     pub worked: bool,
     /// There from the start (the owner): cannot be let go.
     pub fixed: bool,
+    /// What they are doing tonight (crewwork.rs: the view's picture, never the rules').
+    pub task: Task,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -41,6 +44,12 @@ pub(crate) struct Ty {
     pub arrive: f64,
     /// Per ingredient: its global as last set (the stock bridge).
     pub seen: Vec<f64>,
+    /// This tick's services (guest id, unit, service) and the seat units served guests left: what
+    /// the crew's tasks are read from (crewwork.rs).
+    pub served: Vec<(u32, usize, usize)>,
+    pub left: Vec<usize>,
+    /// Per unit: 1 + the tick someone last worked at it tonight (0: nobody yet).
+    pub attended: Vec<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -144,6 +153,7 @@ impl Game {
                     on: true,
                     worked: false,
                     fixed: true,
+                    task: Task::default(),
                 });
             }
         }
@@ -368,6 +378,7 @@ impl Game {
                 on: true,
                 worked: false,
                 fixed: false,
+                task: Task::default(),
             });
             self.crew_count();
             self.staff_event(self.ty.crew.len() - 1, "hired");

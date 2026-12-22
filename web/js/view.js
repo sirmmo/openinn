@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from '../vendor/jsm/utils/SkeletonUtils.js';
 import { readCast, pickLook, castModels, wearModels, covers } from './cast.js';
+import { readCrew, frontSpot } from './crew.js';
+import { walkGrid, route } from './walk.js';
 
 export const CELL = 4;
 const GUEST_SCALE = 2.6;
@@ -138,6 +140,12 @@ export class View {
     this.dressMats = new Map(); // material uuid -> its copy that takes vertex colours
     this.parts = new Map(); // "model|mesh" -> which vertex is which part (skin, hair...)
     this.pixels = new Map(); // a palette texture's image -> its pixels
+    // The crew at work (the snapshot's `staff`): drawn like guests, walking the walk grid
+    // (walk.js) between their stations, the pass and the guests they serve. The page can hide them.
+    this.staff = new Map(); // member id -> { obj, body, mixer, actions, moves, data, goal, ... }
+    this.showStaff = true;
+    this.walks = new Map(); // level -> { key, grid }
+    this.boxes = new Map(); // model name -> its bounding box, as loaded
 
     const hover = new THREE.Mesh(
       new THREE.PlaneGeometry(CELL * 0.96, CELL * 0.96).rotateX(-Math.PI / 2),
@@ -185,8 +193,15 @@ export class View {
         console.warn('no dress map', e);
       }
     }
-    this.cast = readCast(catalog.look, catalog.guests, dressFile);
-    const guests = new Set([...catalog.guests.map((g) => g.model), ...castModels(this.cast), ...wearModels(this.cast)].filter(Boolean));
+    // The crew (people, `crew` in a staff block) are cast like guests: their kinds share the
+    // look's cast-, palette-, pin- and wear- lines.
+    this.crewLook = readCrew(catalog.look);
+    const crewKinds = (catalog.craft?.staff || []).filter((k) => k.crew).map((k) => ({ id: k.id, model: null }));
+    this.cast = readCast(catalog.look, [...catalog.guests, ...crewKinds], dressFile);
+    const fallback = this.crewLook.models.length ? this.crewLook.models : [...castModels(this.cast)].slice(0, 1);
+    for (const k of crewKinds) if (!this.cast.casts[k.id]?.length && !this.cast.pins[k.id]) this.cast.casts[k.id] = fallback;
+    const carry = this.crewLook.carry?.model;
+    const guests = new Set([...catalog.guests.map((g) => g.model), ...castModels(this.cast), ...wearModels(this.cast), carry].filter(Boolean));
     const jobs = [
       // A name with a folder (`ruins/Statue_Fox`) is a model of another pack: web/models/ruins/Statue_Fox.glb.
       ...[...names].map((m) => [m, m.includes('/') ? `models/${m}${/\.\w+$/.test(m) ? '' : '.glb'}` : `models/${look.dir}/${m}.${look.ext}`]),
@@ -284,6 +299,7 @@ export class View {
     for (const [k, w] of this.walls) w.obj.visible = on(k);
     for (const [k, m] of this.landings) m.visible = on(k);
     for (const v of this.guests.values()) v.obj.visible = v.data?.z === z;
+    for (const v of this.staff.values()) v.obj.visible = v.level === z;
     this.cam.target.y = levelY(z);
     this.drawOverlay();
   }
@@ -441,6 +457,7 @@ export class View {
     }
     this.syncGuests(view);
     this.view = view;
+    this.syncStaff(view);
     this.drawOverlay();
   }
 
@@ -713,6 +730,7 @@ export class View {
     // Another game: its guests are made anew at the next sync.
     for (const v of this.guests.values()) this.scene.remove(v.obj);
     this.guests.clear();
+    this.clearStaff();
   }
 
   // Varied guests on or off (a setting of the page).
@@ -928,6 +946,325 @@ export class View {
     return p;
   }
 
+  // ---------- the crew ----------
+
+  // Crew on or off (a setting of the page: fewer people to draw on a slow phone).
+  setStaff(on) {
+    if (!!on === this.showStaff) return;
+    this.showStaff = !!on;
+    if (!this.showStaff) this.clearStaff();
+    else if (this.view) this.syncStaff(this.view);
+  }
+
+  clearStaff() {
+    for (const v of this.staff.values()) this.scene.remove(v.obj);
+    this.staff.clear();
+  }
+
+  // The crew on shift, each at what the engine says they are doing (`staff` in the snapshot: at a
+  // station, serving a guest, clearing a seat, or idle at the station they last worked or at their
+  // post). A new task sends them on a walk over the walk grid: round the furniture, behind the
+  // counter, to the pass for a dish on the way to a guest. Each ends at a spot of their own.
+  syncStaff(view) {
+    const list = this.showStaff ? view.staff || [] : [];
+    const seen = new Set(list.map((m) => m.id));
+    for (const [id, v] of this.staff) {
+      if (!seen.has(id)) {
+        this.scene.remove(v.obj);
+        this.staff.delete(id);
+      }
+    }
+    if (!list.length) return;
+    const order = { work: 0, serve: 1, clear: 2, idle: 3 };
+    const sorted = [...list].sort((a, b) => (order[a.task] ?? 4) - (order[b.task] ?? 4) || a.id - b.id);
+    const taken = []; // spots already someone's: { x, z, level }
+    const todo = [];
+    for (const m of sorted) {
+      let v = this.staff.get(m.id);
+      if (!v) {
+        v = this.makeStaff(m);
+        if (!v) continue;
+        this.staff.set(m.id, v);
+      }
+      const want = this.staffWant(m, v);
+      v.data = m;
+      // The same task as before, and still the same place: they carry on.
+      if (v.goal && v.sig === want.sig && v.level === want.level) taken.push({ ...v.goal, level: v.level });
+      else todo.push([m, v, want]);
+    }
+    for (const [m, v, want] of todo) this.planStaff(m, v, want, taken);
+  }
+
+  // Where a member's task puts them: { level, to: {x, z}, face, sig, pass, play, unit }.
+  staffWant(m, v) {
+    const at = m.at || null;
+    const key = at ? `${at[0]},${at[1]},${at[2]}` : null;
+    const u = key ? this.units.get(key) : null;
+    const sig = `${m.task}|${key}|${m.guest ?? ''}|${m.since}`;
+    const crew = this.crewLook;
+    if (u && m.task === 'work') return { ...this.unitSpot(u, at, crew.work[u.unit] || this.frontOf(u)), sig, level: at[2], play: 'interact-right' };
+    if (u && m.task === 'serve') {
+      const seat = this.seats.get(m.guest);
+      const guest = this.guests.get(m.guest);
+      const anchors = crew.serve[u.unit];
+      let want;
+      if (anchors?.length) want = this.unitSpot(u, at, anchors[(seat && seat.key === key ? seat.i : 0) % anchors.length]);
+      else if (seat && seat.key === key) {
+        // Beside the guest's chair, facing them.
+        const pose = this.seatPose(seat, guest?.data || { x: at[0], y: at[1], z: at[2] });
+        const side = pose.rot + Math.PI / 2;
+        want = { to: { x: pose.pos.x + Math.sin(side) * 1.3, z: pose.pos.z + Math.cos(side) * 1.3 }, face: null };
+      } else want = { to: guest ? { x: guest.obj.position.x, z: guest.obj.position.z } : this.unitSpot(u, at, { x: 0, z: 0, rot: null }).to, face: null };
+      const look = guest ? guest.obj.position : cellCenter(at[0], at[1], at[2]);
+      return { ...want, look, sig, level: at[2], pass: true, play: 'serve' };
+    }
+    if (u && m.task === 'clear') {
+      const anchors = crew.serve[u.unit];
+      const want = anchors?.length ? this.unitSpot(u, at, anchors[0]) : this.unitSpot(u, at, { x: 0, z: 0.45, rot: null });
+      return { ...want, look: cellCenter(at[0], at[1], at[2]), sig, level: at[2], play: 'clear' };
+    }
+    // Idle: at the station they last worked tonight (one of their post's units, if their kind has a
+    // `post-` line), or else at their post.
+    const posts = crew.post[m.staff];
+    if (u && (!posts || posts.some((p) => p.unit === u.unit))) return { ...this.unitSpot(u, at, crew.work[u.unit] || this.frontOf(u)), sig, level: at[2], play: 'idle' };
+    const post = this.postOf(m.staff, v);
+    return { ...post, sig, play: 'idle' };
+  }
+
+  // A spot at a unit (x:z:rot in cells from its centre, before it turns), in the world.
+  unitSpot(u, at, a) {
+    const th = u.obj.rotation.y;
+    const [c, s] = [Math.cos(th), Math.sin(th)];
+    const [lx, lz] = [a.x * CELL, a.z * CELL];
+    const centre = cellCenter(at[0], at[1], at[2]);
+    const to = { x: centre.x + lx * c + lz * s, z: centre.z - lx * s + lz * c };
+    const face = a.rot === null || a.rot === undefined ? Math.atan2(centre.x - to.x, centre.z - to.z) : th + a.rot;
+    return { to, face };
+  }
+
+  // In front of a unit: just past the front of its footprint.
+  frontOf(u) {
+    const front = (u.front ?? (u.front = this.footprint(u.unit).reduce((m, b) => Math.max(m, b.z1), 0))) / CELL;
+    return frontSpot(front);
+  }
+
+  // Where an idle hand of this kind waits: the look's `post-<staff>` (the listed unit nearest the
+  // middle of the inn's units of that kind), or else the entrance.
+  postOf(kind, v) {
+    for (const p of this.crewLook.post[kind] || []) {
+      const all = [...this.units.entries()].filter(([, u]) => u.unit === p.unit);
+      if (!all.length) continue;
+      const mid = all.reduce((a, [k]) => { const [x, y] = k.split(',').map(Number); return [a[0] + x / all.length, a[1] + y / all.length]; }, [0, 0]);
+      const [k, u] = all.reduce((best, e) => {
+        const [x, y] = e[0].split(',').map(Number);
+        const d = (x - mid[0]) ** 2 + (y - mid[1]) ** 2;
+        return !best || d < best.d - 1e-9 ? { d, e } : best;
+      }, null).e;
+      const at = k.split(',').map(Number);
+      return { ...this.unitSpot(u, at, p.spot || this.frontOf(u)), level: at[2] };
+    }
+    const [ex, ey] = this.catalog.inn.entrance;
+    const c = cellCenter(ex, ey + 1, 0);
+    return { to: { x: c.x, z: c.z }, face: Math.PI, level: v?.level ?? 0 };
+  }
+
+  // The pass nearest a point: where a server picks up the dish (the look's `pass` units).
+  passNear(p, level) {
+    let best = null;
+    for (const a of this.crewLook.pass) {
+      for (const [k, u] of this.units) {
+        if (u.unit !== a.unit) continue;
+        const at = k.split(',').map(Number);
+        if (at[2] !== level) continue;
+        const spot = this.unitSpot(u, at, a.spot || this.crewLook.work[u.unit] || this.frontOf(u));
+        const d = (spot.to.x - p.x) ** 2 + (spot.to.z - p.z) ** 2;
+        if (!best || d < best.d) best = { ...spot, d };
+      }
+    }
+    return best;
+  }
+
+  // Sends a member on their way: a walk to the pass first if they are to serve with empty hands,
+  // then to their spot, and what they do there.
+  planStaff(m, v, want, taken) {
+    const avoid = taken.filter((t) => t.level === want.level).map((t) => ({ x: t.x, z: t.z, r: 1.0 }));
+    const speed = Math.max(8, CELL / Math.max(0.05, this.tickTime)) * (v.look?.pace || 1);
+    const fresh = !v.goal || v.level !== want.level;
+    const grid = this.walkGrid(want.level);
+    const moves = [];
+    let from = fresh ? want.to : { x: v.obj.position.x, z: v.obj.position.z };
+    if (fresh) {
+      const spot = route(grid, want.to, want.to, avoid).pop();
+      v.obj.position.set(spot.x, levelY(want.level), spot.z);
+      from = spot;
+    }
+    let carrying = !!v.tray?.visible;
+    const walk = (pts) => {
+      for (let k = 1; k < pts.length; k++) {
+        const to = new THREE.Vector3(pts[k].x, levelY(want.level), pts[k].z);
+        const d = Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z);
+        if (d < 0.05) continue;
+        moves.push({ to, dur: d / speed, play: carrying ? 'carry-walk' : 'walk', rot: 'travel' });
+      }
+    };
+    if (want.pass && !carrying && v.tray && !fresh) {
+      const pass = this.passNear(from, want.level);
+      if (pass && Math.hypot(pass.to.x - want.to.x, pass.to.z - want.to.z) > 1.2) {
+        const r = route(grid, from, pass.to, avoid);
+        walk(r);
+        const end = r[r.length - 1];
+        moves.push({ to: new THREE.Vector3(end.x, levelY(want.level), end.z), dur: 0.22, play: 'pick-up', rot: pass.face, carry: true });
+        carrying = true;
+        from = end;
+      }
+    }
+    const r = route(grid, from, want.to, avoid);
+    if (!fresh) walk(r);
+    const goal = r[r.length - 1];
+    const end = new THREE.Vector3(goal.x, levelY(want.level), goal.z);
+    const face = want.look ? Math.atan2(want.look.x - goal.x, want.look.z - goal.z) : want.face;
+    if (want.play === 'serve') {
+      if (carrying || fresh) {
+        moves.push({ to: end, dur: 0.3, play: 'interact-right', rot: face, carry: true });
+        moves.push({ to: end, dur: 0, play: 'idle', rot: face, carry: false });
+      } else moves.push({ to: end, dur: 0, play: 'interact-right', rot: face });
+    } else if (want.play === 'clear') {
+      moves.push({ to: end, dur: 0.35, play: 'interact-right', rot: face, carry: false });
+      moves.push({ to: end, dur: 0, play: v.tray ? 'carry-idle' : 'idle', rot: face, carry: true });
+    } else if (want.play === 'interact-right') {
+      moves.push({ to: end, dur: 0, play: 'interact-right', rot: face, carry: false });
+    } else {
+      moves.push({ to: end, dur: 0, play: 'idle', rot: face, carry: false });
+    }
+    v.moves = moves;
+    v.goal = { x: goal.x, z: goal.z };
+    v.sig = want.sig;
+    v.level = want.level;
+    v.obj.visible = want.level === this.level;
+    taken.push({ x: goal.x, z: goal.z, level: want.level });
+  }
+
+  // The walk grid of a level (walk.js), made again when the building changes.
+  walkGrid(level) {
+    const view = this.view;
+    const units = [...this.units.entries()].filter(([k]) => +k.split(',')[2] === level);
+    const key = JSON.stringify([view?.cells?.length, view?.walls, units.map(([k, u]) => `${k}:${u.unit}:${u.rot}`)]);
+    const had = this.walks.get(level);
+    if (had && had.key === key) return had.grid;
+    const rooms = new Map(this.catalog.rooms.map((r) => [r.id, r]));
+    const cells = (view?.cells || []).filter((c) => c.z === level).map((c) => ({ x: c.x, y: c.y, outdoor: !!rooms.get(c.room)?.outdoor }));
+    const walls = (view?.walls || []).filter((w) => w.z === level);
+    const boxes = [];
+    for (const [k, u] of units) {
+      const at = k.split(',').map(Number);
+      const th = u.obj.rotation.y;
+      const centre = cellCenter(at[0], at[1], at[2]);
+      for (const b of this.footprint(u.unit)) {
+        // Turned with the unit (quarter turns, and the wall it backs onto), then moved to its cell.
+        const xs = [];
+        const zs = [];
+        for (const [x, z] of [[b.x0, b.z0], [b.x1, b.z0], [b.x0, b.z1], [b.x1, b.z1]]) {
+          xs.push(centre.x + x * Math.cos(th) + z * Math.sin(th));
+          zs.push(centre.z - x * Math.sin(th) + z * Math.cos(th));
+        }
+        boxes.push({ x0: Math.min(...xs), z0: Math.min(...zs), x1: Math.max(...xs), z1: Math.max(...zs) });
+      }
+    }
+    const grid = walkGrid({ cells, walls, boxes, cell: CELL, radius: 0.26, stand: 0.4 });
+    this.walks.set(level, { key, grid });
+    return grid;
+  }
+
+  // A unit kind's parts on the floor, as boxes in world units from its cell's centre, before it
+  // turns (parts hung overhead, a hood, a lantern on the wall, do not count).
+  footprint(id) {
+    this.footprints ??= new Map();
+    if (this.footprints.has(id)) return this.footprints.get(id);
+    const def = this.catalog.units.find((u) => u.id === id);
+    const out = [];
+    for (const p of parts(def?.model)) {
+      const t = this.templates[p.name];
+      if (!t) continue;
+      let box = this.boxes.get(p.name);
+      if (!box) {
+        t.updateMatrixWorld(true);
+        box = new THREE.Box3().setFromObject(t);
+        this.boxes.set(p.name, box);
+      }
+      if (box.isEmpty()) continue;
+      const k = this.look.furniture * p.scale;
+      const lift = p.y * CELL + box.min.y * k;
+      if (lift > 1.6) continue;
+      const [c, s] = [Math.cos(p.rot), Math.sin(p.rot)];
+      const xs = [];
+      const zs = [];
+      for (const [x, z] of [[box.min.x, box.min.z], [box.max.x, box.min.z], [box.min.x, box.max.z], [box.max.x, box.max.z]]) {
+        xs.push(p.x * CELL + (x * c + z * s) * k);
+        zs.push(p.z * CELL + (-x * s + z * c) * k);
+      }
+      out.push({ x0: Math.min(...xs), z0: Math.min(...zs), x1: Math.max(...xs), z1: Math.max(...zs) });
+    }
+    this.footprints.set(id, out);
+    return out;
+  }
+
+  // A crew member, cast like a guest (cast.js, from the seed and their number), with what they
+  // carry hidden in their hands and the clips for carrying it.
+  makeStaff(m) {
+    const look = pickLook(this.cast, this.seed, { kind: m.staff, id: `crew-${m.id}` });
+    const t = this.templates[look.model];
+    if (!t) return null;
+    const obj = new THREE.Group();
+    const body = cloneSkinned(t);
+    body.scale.set(GUEST_SCALE * look.width, GUEST_SCALE * look.height, GUEST_SCALE * look.width);
+    if (Object.keys(look.colours).length) this.dress(t, body, look);
+    for (const a of look.wear) {
+      if (a.bone === 'floor') continue;
+      const bone = body.getObjectByName(a.bone);
+      const w = bone && this.model(a.model);
+      if (!w) continue;
+      w.position.set(a.x, a.y, a.z);
+      w.rotation.y = a.rot;
+      w.scale.setScalar(a.scale);
+      w.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      bone.add(w);
+    }
+    let tray = null;
+    const c = this.crewLook.carry;
+    if (c) {
+      const bone = body.getObjectByName(c.bone) || body;
+      tray = this.model(c.model);
+      if (tray) {
+        tray.position.set(c.x, c.y, c.z);
+        tray.rotation.y = c.rot;
+        tray.scale.setScalar(c.scale);
+        tray.visible = false;
+        tray.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+        bone.add(tray);
+      }
+    }
+    obj.add(body);
+    obj.traverse((o) => { o.userData.staff = m.id; });
+    this.scene.add(obj);
+    const mixer = new THREE.AnimationMixer(body);
+    const actions = {};
+    const clips = this.clips[look.model] || [];
+    for (const clip of clips) actions[clip.name] = mixer.clipAction(clip);
+    // Walking and standing with both hands on a tray: the walk's legs, the holding clip's arms.
+    const hold = clips.find((k) => k.name === 'holding-both');
+    const arms = (tr) => /arm/.test(tr.name);
+    for (const [name, base] of [['carry-walk', 'walk'], ['carry-idle', 'idle']]) {
+      const b = clips.find((k) => k.name === base);
+      if (b && hold) actions[name] = mixer.clipAction(new THREE.AnimationClip(name, b.duration, [...b.tracks.filter((tr) => !arms(tr)), ...hold.tracks.filter(arms)]));
+    }
+    if (actions['pick-up']) {
+      actions['pick-up'].setLoop(THREE.LoopOnce, 1);
+      actions['pick-up'].clampWhenFinished = true;
+    }
+    if (actions.walk) actions.walk.timeScale = look.pace;
+    return { obj, body, mixer, actions, current: null, moves: [], look, tray, floor: [], level: 0 };
+  }
+
   // ---------- overlay, hints, picking ----------
 
   setLayer(id) {
@@ -1048,6 +1385,22 @@ export class View {
     return hit ? hit.object.userData.guest ?? null : null;
   }
 
+  // The crew member under the pointer (their number, as in the snapshot's `staff`), or null.
+  pickStaff(clientX, clientY) {
+    const objs = [...this.staff.values()].filter((v) => v.obj.visible).map((v) => v.obj);
+    const hit = this.ray(clientX, clientY).intersectObjects(objs, true)[0];
+    return hit ? hit.object.userData.staff ?? null : null;
+  }
+
+  // Whichever is nearer the camera under the pointer: { guest } or { staff }, or null.
+  pickPerson(clientX, clientY) {
+    const objs = [...this.guests.values(), ...[...this.staff.values()].filter((v) => v.obj.visible)].map((v) => v.obj);
+    const hit = this.ray(clientX, clientY).intersectObjects(objs, true)[0];
+    if (!hit) return null;
+    const d = hit.object.userData;
+    return d.staff !== undefined ? { staff: d.staff } : d.guest !== undefined ? { guest: d.guest } : null;
+  }
+
   // ---------- camera ----------
 
   // Looks at the dug part of the inn, from far enough to see all of it.
@@ -1102,6 +1455,7 @@ export class View {
         m.from = v.obj.position.clone();
         m.t = 0;
         this.play(v, m.play);
+        if (m.carry !== undefined && v.tray) v.tray.visible = m.carry;
         if (m.rot === 'travel') {
           if (m.from.distanceTo(m.to) > 0.2) v.obj.rotation.y = Math.atan2(m.to.x - m.from.x, m.to.z - m.from.z);
         } else if (typeof m.rot === 'number') v.obj.rotation.y = m.rot;
@@ -1126,6 +1480,10 @@ export class View {
       this.stepGuest(v, dt);
       v.mixer.update(dt);
       for (const f of v.floor) f.obj.position.y = levelY(v.data?.z || 0) - v.obj.position.y + f.y;
+    }
+    for (const v of this.staff.values()) {
+      this.stepGuest(v, dt);
+      v.mixer.update(dt);
     }
     const now = this.clock.elapsedTime;
     for (const u of this.units.values()) {

@@ -13,10 +13,13 @@ use openidle::{Num, World};
 
 use crate::script::{FeedEvent, Lockable, Ruleset, Test};
 
+#[path = "crewwork.rs"]
+mod crewwork;
 #[path = "tycoon.rs"]
 mod tycoon;
 #[path = "workshop.rs"]
 mod workshop;
+pub use crewwork::{StaffView, TaskKind};
 pub use tycoon::{CrewView, Forecast, MenuView};
 pub use workshop::{
     efficacy, Fault, LotView, MarketView, OfferView, Preview, ShopStats, ShopView, SiteView,
@@ -1439,6 +1442,7 @@ impl Game {
             self.gb.accounts[0][*r] = *v;
         }
         self.phase_tick = 0;
+        self.crew_rest();
         self.events.push(Event::Phase {
             phase: ph.id.clone(),
             day: self.day,
@@ -1512,8 +1516,16 @@ impl Game {
                 }
             }
         }
+        // Who of the crew does which part of the tick's work (only for the view; see crewwork.rs).
+        let tasks = self.crew_tasks_on();
+        let works = if tasks { self.crew_works() } else { Vec::new() };
         step(&self.rs.rules, &self.graph, &mut self.gb);
         self.ty_sync();
+        if tasks {
+            self.crew_assign(&works);
+        }
+        self.ty.served.clear();
+        self.ty.left.clear();
         if let Some(b) = &self.rs.idle {
             let ms = (b.tick * 1000.0).round() as u64;
             self.idle_time(ms);
@@ -1998,6 +2010,9 @@ impl Game {
                 g.waiting = 0;
                 g.busy = Some((u, time, s));
                 g.served = true;
+                if !self.ty.crew.is_empty() {
+                    self.ty.served.push((g.id, u, s));
+                }
                 self.events.push(Event::Serve {
                     guest: g.id,
                     service: sv.id,
@@ -2091,6 +2106,14 @@ impl Game {
     fn leave(&mut self, i: usize, why: &str, review: bool) {
         self.release(i);
         let g = self.guests.remove(i);
+        // A served guest leaves a seat to clear (crewwork.rs).
+        if g.served && !self.ty.crew.is_empty() {
+            if let Some(u) = self.unit_at[g.cell] {
+                if self.gb.units[u].alive && self.rs.units[self.unit_kind[u]].seats > 0 {
+                    self.ty.left.push(u);
+                }
+            }
+        }
         if let Some((u, _, _)) = g.busy {
             self.seated[u] = self.seated[u].saturating_sub(1);
         }
@@ -2267,6 +2290,7 @@ impl Game {
             turned: self.turned,
             shop: self.shop_view(),
             menu: self.menu_view(),
+            staff: self.staff_view(),
         }
     }
 
@@ -2448,6 +2472,9 @@ pub struct Snapshot {
     /// The menu: each service with a `menu` line, on or off, at its price.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub menu: Vec<MenuView>,
+    /// While a phase is open, the crew on shift and what each is doing (crewwork.rs).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub staff: Vec<StaffView>,
 }
 
 #[derive(Clone, Debug, Serialize)]

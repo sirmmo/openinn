@@ -13,7 +13,7 @@ const BUILD = '__BUILD__';            // replaced with the commit id when deploy
 const CACHE = `openinn-${BUILD}`;
 const CORE = [
   './', 'index.html', 'style.css', 'openinn.wasm',
-  'js/app.js', 'js/main.js', 'js/engine.js', 'js/view.js', 'js/numbers.js', 'js/wavedash.js',
+  'js/app.js', 'js/main.js', 'js/engine.js', 'js/view.js', 'js/cast.js', 'js/crew.js', 'js/walk.js', 'js/numbers.js', 'js/wavedash.js',
   'vendor/three.module.min.js', 'vendor/jsm/loaders/GLTFLoader.js',
   'vendor/jsm/utils/BufferGeometryUtils.js', 'vendor/jsm/utils/SkeletonUtils.js',
   'js/achievements.js', 'vendor/openachievements/openachievements.js', 'vendor/openachievements/openachievements.wasm',

@@ -105,7 +105,7 @@ and stays. The same ruleset, seed and commands give the same inn on every machin
 
 ```sh
 cargo test                                            # rules, determinism, a whole season
-node --test tests/*.test.mjs                          # the view's varied guests (Node 18+)
+node --test tests/*.test.mjs                          # the view's varied guests and crew (Node 18+)
 cargo run --example season -- games/dungeon-inn 1 2   # a bot plays seasons and reports each night
 sh tools/site.sh && python3 -m http.server -d _site   # the docs on port 8000, the game in play/
 ```
@@ -128,6 +128,7 @@ sends a command.
 | `games/village-inn/` | The Wheatsheaf, the same way: `market.idle` is its market stall |
 | `crates/openinn-web/` | The engine as WebAssembly: `start`, `apply`, `view`, `save` messages |
 | `web/` | The page: `js/engine.js` (wasm), `js/view.js` (three.js), `js/main.js` (interface) |
+| `crates/openinn/src/crewwork.rs`, `web/js/crew.js`, `web/js/walk.js`, `tests/crew.test.mjs` | The crew at work: who of the crew on shift is at which station or serving whom (the snapshot's `staff`), how the view places them and walks them round the furniture ([Rulesets](docs/RULES.md#the-crew-in-the-view)) |
 | `web/js/cast.js`, `web/models/guests/dress.json`, `tests/cast.test.mjs` | Varied guests: who each guest looks like, from the seed and their id ([Rulesets](docs/RULES.md#varied-guests)); the Mini Characters' dress map; their test (`node --test tests/*.test.mjs`) |
 | `site/`, `docs/` | The documentation site: the overview page, and the pages rendered from `docs/*.md` |
 | `web/js/app.js`, `web/sw.js` | Installing as an app: one manifest per ruleset (`web/manifest-<id>.webmanifest`, `web/icons/<id>/`), and offline play |
