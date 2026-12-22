@@ -5,6 +5,8 @@ import { Engine, fetchRuleset } from './engine.js';
 import { View, cellCenter } from './view.js';
 import { format, duration } from './numbers.js';
 import { startAchievements } from './achievements.js';
+import { toFoundryScene } from './foundry.js';
+import { sceneCode, sceneFile, sceneFileName, sceneSummary } from './ofm-scene.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -349,6 +351,13 @@ function setupHud() {
     toast('Exported in the format of watabou\'s Dwellings');
   };
   $('mImport').onclick = () => { $('menu').hidden = true; $('importFile').click(); };
+  $('mFoundry').onclick = () => { $('menu').hidden = true; openFoundry(view.level || 0); };
+  $('foundryLevel').onchange = (e) => openFoundry(+e.target.value);
+  $('foundryFile').onclick = () => foundryScene && download(sceneFile(foundryScene), sceneFileName(foundryScene));
+  $('foundryCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('foundryCode').value); toast('Scene code copied'); } catch { $('foundryCode').select(); toast('Select the code and copy it'); }
+  };
+  $('foundryClose').onclick = () => { $('foundry').hidden = true; };
   showVaried();
   showCrew();
   $('mCrew').onclick = () => {
@@ -470,6 +479,34 @@ function download(text, name) {
   a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   a.download = name.replace(/[^\w.-]+/g, '-').toLowerCase();
   a.click();
+}
+
+// ---------- Foundry VTT: a level of the inn as a scene (js/foundry.js) ----------
+
+let foundryScene = null;
+
+async function openFoundry(level) {
+  const levels = state?.grid[2] ?? 1;
+  const name = look.levelname || 'Level';
+  const sel = $('foundryLevel');
+  sel.innerHTML = Array.from({ length: levels }, (_, z) => `<option value="${z}"${z === level ? ' selected' : ''}>${name} ${z + 1}</option>`).join('');
+  $('foundryLevelRow').hidden = levels < 2;
+  const u = new URL(location.href);
+  u.searchParams.set('seed', engine.save().seed);
+  try {
+    // the models are where the page is (or where the look's model-base says)
+    foundryScene = toFoundryScene(state, catalog, { level, link: u.href, base: look['model-base'] || new URL('.', location.href).href });
+  } catch (err) {
+    foundryScene = null;
+    toast(String(err.message || err));
+    return;
+  }
+  const n = sceneSummary(foundryScene);
+  const m = foundryScene['3d']?.models.length ?? 0;
+  $('foundrySummary').textContent = `${n.size} squares · ${n.walls} walls · ${n.doors} doors · ${n.lights} lights · ${m} 3D models`;
+  $('foundryCode').value = '…';
+  $('foundry').hidden = false;
+  $('foundryCode').value = await sceneCode(foundryScene);
 }
 
 // Which level is shown (and built on).

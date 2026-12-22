@@ -16,7 +16,7 @@ const CORE = [
   'js/app.js', 'js/main.js', 'js/engine.js', 'js/view.js', 'js/cast.js', 'js/crew.js', 'js/walk.js', 'js/numbers.js', 'js/wavedash.js',
   'vendor/three.module.min.js', 'vendor/jsm/loaders/GLTFLoader.js',
   'vendor/jsm/utils/BufferGeometryUtils.js', 'vendor/jsm/utils/SkeletonUtils.js',
-  'js/achievements.js', 'vendor/openachievements/openachievements.js', 'vendor/openachievements/openachievements.wasm',
+  'js/achievements.js', 'js/foundry.js', 'js/ofm-scene.js', 'vendor/openachievements/openachievements.js', 'vendor/openachievements/openachievements.wasm',
   ...['dungeon-inn', 'slow-orbit', 'village-inn'].flatMap(g => [
     `manifest-${g}.webmanifest`, `games/${g}/files.json`,
     ...['icon-192', 'icon-512', 'maskable-512', 'apple-touch-icon', 'favicon-32'].map(i => `icons/${g}/${i}.png`),

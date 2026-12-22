@@ -1022,4 +1022,7 @@ look station
     vary 0.06 0.06 0.08
     wear-glasses aid-glasses head 0:0.107:0.08 0.2 pilot salvager pilgrim !character-male-a !character-male-e
     wear-suitcase item-luggage-upright floor -0.32:0:0.05 0.6 tourist pilgrim
+    # The models' licences, for Export to Foundry (web/js/foundry.js): a folder (or folder/model),
+    # then CC0 or CC-BY-4.0 and the credit. A model without one is never exported.
+    licence-station CC0 Kenney's Space Station Kit and Furniture Kit (https://kenney.nl), CC0
 end

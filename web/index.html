@@ -103,6 +103,7 @@
     <a id="mMode" class="menuitem" href="?mode=endless">Play endless</a>
     <button id="mImport">Build from a Dwellings house…</button>
     <button id="mExport">Export to Dwellings (JSON)</button>
+    <button id="mFoundry">Export to Foundry…<small>A level of the inn as a Foundry VTT scene, in 3D with 3D Canvas</small></button>
     <button id="mLink">Copy a link to this inn's seed</button>
     <button id="mSave">Download the save</button>
     <button id="mVaried">Varied guests: on<small>Each guest their own build and colours; off, every guest of a kind looks alike</small></button>
@@ -139,6 +140,21 @@
       iPhone or iPad, Share › Add to Home Screen): it opens full screen and plays offline.</p>
     <p class="small">Every rule of the inn is a <a href="../rulesets.html">GlassBox script</a>; <a href="../">OpenInn's documentation</a> explains how to write your own. Code: GPL-3.0.</p>
     <button class="primary" id="helpClose">To work</button>
+  </div>
+</div>
+
+<div id="foundry" class="modal" hidden>
+  <div class="card">
+    <h2>Export to Foundry</h2>
+    <p id="foundryLevelRow" hidden><label>Level <select id="foundryLevel"></select></label></p>
+    <p class="small" id="foundrySummary"></p>
+    <button class="primary" id="foundryFile">Download the scene file</button>
+    <button id="foundryCopy">Copy the scene code</button>
+    <textarea id="foundryCode" rows="3" readonly aria-label="Scene code"></textarea>
+    <p class="small">In Foundry VTT, with the <b>FantasyMaps Map Canvas</b> module (2.2 or later): Create Scene ›
+      <i>From one of our games</i>, then drop the file or paste the code. With theripper93's 3D Canvas on, the
+      scene comes with the inn's furniture as 3D models (only those under an open licence, credited).</p>
+    <button id="foundryClose">Back</button>
   </div>
 </div>
 

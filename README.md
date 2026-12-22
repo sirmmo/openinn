@@ -41,6 +41,26 @@ away. Its files sit next to the ruleset's: `idle.toml`, `params.toml`, `*.idle`.
 [The Wheatsheaf](https://ingmmo.com/openinn/play/?game=village-inn) ·
 **Documentation:** https://ingmmo.com/openinn/
 
+## Export to Foundry
+
+**Export to Foundry…** in the menu (☰) gives a level of the inn as a Foundry VTT scene: a scene
+file or a short scene code, for the
+[FantasyMaps Map Canvas](https://github.com/openfantasymap/ofm-map-canvas) module (2.2 or later;
+Create Scene › *From one of our games*).
+
+**What the scene has:** its rooms, walls, inner walls and doors, lights at the fires and lamps,
+and the furniture.
+
+**With theripper93's 3D Canvas:** the floors and furniture come as the ruleset's 3D models, and
+the levels at their heights.
+
+**Which models are exported:** only those with an open licence that the ruleset's look states
+(`licence-…` lines; see [Rulesets](docs/RULES.md#export-to-foundry)).
+
+**The code:** `web/js/foundry.js`, and `web/js/ofm-scene.js` (the file shared with OpenDelve and
+the other games). It is tested in `tests/foundry.test.mjs` on inns the engine built
+(`tools/foundry-fixture.mjs`).
+
 ## Install it
 
 Each ruleset installs as its own app, with its own name and icon: open its play page and choose

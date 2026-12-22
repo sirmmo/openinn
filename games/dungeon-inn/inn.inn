@@ -1143,4 +1143,8 @@ look dungeon
     palette-tabard @plume 6b3b2a 3e4a6a
     vary 0.06 0.06 0.08
     wear-glasses aid-glasses head 0:0.107:0.08 0.4 scholar gambler !character-male-a !character-male-e
+    # The models' licences, for Export to Foundry (web/js/foundry.js): a folder (or folder/model),
+    # then CC0 or CC-BY-4.0 and the credit. A model without one is never exported.
+    licence-kaykit CC0 KayKit Dungeon Pack by Kay Lousberg (https://www.kaylousberg.com), CC0; its mushrooms from Kenney's Nature Kit (https://kenney.nl), CC0
+    licence-ruins CC0 Ultimate Modular Ruins Pack by Quaternius (https://quaternius.com), CC0
 end

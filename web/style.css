@@ -128,6 +128,9 @@ button.icon { width: 40px; height: 40px; border: 2px solid var(--ink); border-ra
 .modal .small { font-size: 13px; color: var(--muted); }
 .modal .small a { color: var(--accent); }
 .modal button:not(.primary) { width: 100%; margin-top: 8px; padding: 8px; border: 2px solid var(--ink); border-radius: 10px; background: var(--paper2); }
+#foundry button.primary { width: 100%; margin-top: 8px; }
+#foundryCode { width: 100%; box-sizing: border-box; margin-top: 8px; font: 12px monospace; resize: vertical; word-break: break-all; }
+#foundry select { margin-left: 6px; }
 #overStats table { width: 100%; border-collapse: collapse; margin: 8px 0; }
 #overStats td { padding: 4px 2px; border-bottom: 1px solid var(--paper2); }
 #overStats td:last-child { text-align: right; font-weight: 700; }

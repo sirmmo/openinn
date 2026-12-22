@@ -750,8 +750,39 @@ look station
     arch arch-brick 1          # and an arch between each edge's two columns (spanning x)
     canopy 6b5a4a 1.25         # and their canopy: colour, height in cells
     cast-pilot character-female-a character-male-d    # varied guests: see below
+    licence-station CC0 Kenney's Space Station Kit (https://kenney.nl)   # Export to Foundry: see below
+    model-base https://example.org/my-inn/   # where Foundry fetches the models (else the page's own folder)
 end
 ```
+
+### Export to Foundry
+
+The menu's **Export to Foundry…** writes a level of the inn as a scene for Foundry VTT (format
+`ofm-scene/1`, read by the FantasyMaps Map Canvas module 2.2 or later):
+
+* the rooms as floors in their colours;
+* walls where an indoor room meets rock, nothing or an outdoor room, and the inner walls and
+  doors, with the front door on the entrance's north edge;
+* light at fires, ranges, lamps and candles;
+* the furniture as props, and the rooms' names as notes.
+
+**In 3D.** With theripper93's 3D Canvas in Foundry, the scene also gets:
+
+* the floors and the furniture as the ruleset's own models, placed and turned as the view
+  places them;
+* each level's floor height;
+* the wall heights.
+
+**Licence lines.** A model goes out only when a `licence-<folder>` or
+`licence-<folder>/<model>` line in the look gives its licence, `CC0` or `CC-BY-4.0`, and its
+credit.
+
+* The most precise line wins, so a folder of CC0 models can name its one CC BY model apart.
+* A model without a line is never exported: bought art, or anything unmarked. Neither is anything
+  that is not a glTF model.
+
+**Where the models are fetched from.** Foundry fetches them from where the page is, or from
+`model-base`. Foundry must be able to reach that site; GitHub Pages works.
 
 The words for money and reputation in the interface are the names of their resources
 (`money Credits`: "3 credits").
