@@ -185,7 +185,7 @@ end
 
 With the line, a guest who has never been served and leaves for want of something that every
 unit in reach would give them, but has no seat free (stock, menu and price all there), is
-**turned away**: they write no review (they count as neither happy nor angry, and leave the
+**turned away**, and so is one still waiting for that first seat when the doors close: they write no review (they count as neither happy nor angry, and leave the
 regulars alone) and the reputation drops by the line's amount instead. The `leave` event says
 `turned: true`, and the snapshot's `turned` counts them for the season. A guest who was served
 and then waits in vain, or who finds nothing that gives what they want, still leaves with a

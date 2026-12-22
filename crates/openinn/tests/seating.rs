@@ -334,9 +334,14 @@ fn a_full_house_turns_guests_away_at_a_small_cost() {
                     !served.contains(guest),
                     "guest {guest} was served, then turned away"
                 );
-                assert_eq!(why, "no welcome to be had");
-                let held: u32 = before.units.iter().map(|u| u.seated).sum();
-                assert_eq!(held, 2, "turned away with a seat free");
+                assert!(
+                    why == "no welcome to be had" || why == "closing time",
+                    "{why}"
+                );
+                if why != "closing time" {
+                    let held: u32 = before.units.iter().map(|u| u.seated).sum();
+                    assert_eq!(held, 2, "turned away with a seat free");
+                }
             } else {
                 reviews += 1;
             }

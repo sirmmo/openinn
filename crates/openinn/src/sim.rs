@@ -1458,6 +1458,13 @@ impl Game {
         if open {
             // The doors close: everyone still here leaves with what they have had.
             while !self.guests.is_empty() {
+                // Still waiting at a full house for their first seat: turned away (`turned-away`).
+                if let Some(cost) = self.rs.inn.turned_away {
+                    if self.waits_for_a_seat(0) {
+                        self.turn_away(0, "closing time", cost);
+                        continue;
+                    }
+                }
                 self.leave(0, "closing time", true);
             }
         }
@@ -2056,6 +2063,18 @@ impl Game {
             }
         }
         any
+    }
+
+    /// Whether guest `i`, never served, wants something urgently that only a full house keeps
+    /// from them.
+    fn waits_for_a_seat(&self, i: usize) -> bool {
+        let g = &self.guests[i];
+        !g.served
+            && g.ailment.is_none()
+            && g.needs
+                .iter()
+                .enumerate()
+                .any(|(n, &v)| v >= self.rs.needs[n].urgent && self.full_house(g.cell, n, i))
     }
 
     /// A guest turned away at a full house: no review, the `turned-away` cost to the reputation.
