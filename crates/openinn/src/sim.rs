@@ -192,6 +192,21 @@ pub enum Command {
     Tick { n: u32 },
     /// Show a guest the door, without a review.
     Eject { guest: u32 },
+    /// Expect a guest of a kind in the next open phase (or this one, if open): they come in at
+    /// tick `at` of it, whatever their kind's weight and `if` lines (someone who said they would
+    /// come). `with` is the number of an earlier expected guest of the same phase (0 the first):
+    /// the two come for each other, and this one chooses a seat beside that one's. Those not come
+    /// by the end of the phase are expected no more.
+    Expect {
+        guest: String,
+        #[serde(default)]
+        at: u32,
+        #[serde(default)]
+        with: Option<usize>,
+    },
+    /// Treat a guest to a service on the house: the next time they want what it gives, they are
+    /// offered it first (where they can be served it), it costs them nothing and pleases them.
+    Treat { guest: u32, service: String },
     /// Buy an ingredient at a market (the workshop's blocks).
     Buy {
         market: String,
@@ -284,6 +299,9 @@ pub enum Event {
     Arrive {
         guest: u32,
         kind: String,
+        /// They came because they were expected (an `expect` command).
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        expected: bool,
     },
     Serve {
         guest: u32,
@@ -292,6 +310,9 @@ pub enum Event {
         y: usize,
         z: usize,
         price: f64,
+        /// On the house (a `treat`): the price is 0.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        free: bool,
     },
     Leave {
         guest: u32,
@@ -475,8 +496,40 @@ struct Guest {
     spent: f64,
     /// The unit whose seat they hold for the visit (one that `hold`s seats).
     seat: Option<usize>,
+    /// Which of that unit's seats (0 up to its `seats`): the lowest free one when they took it.
+    slot: u32,
     /// Served at least once (a guest who never was can be turned away).
     served: bool,
+    /// Came because expected; expected to come with this guest, whose seat they choose to sit beside.
+    expected: bool,
+    beside: Option<u32>,
+    /// A service on the house (`treat`), until they are given it; being given it now.
+    treat: Option<usize>,
+    treated: bool,
+}
+
+/// A guest expected in an open phase (`expect`): their kind, the tick they come at, the expected
+/// guest they come with, and the guest they became once come.
+#[derive(Clone, Debug, Serialize)]
+struct Expected {
+    kind: usize,
+    at: u32,
+    with: Option<usize>,
+    guest: Option<u32>,
+}
+
+/// Where a guest holding a seat sits: the unit's cell and kind, and which of its seats.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SeatView {
+    pub guest: u32,
+    pub kind: String,
+    pub x: usize,
+    pub y: usize,
+    pub z: usize,
+    pub unit: String,
+    pub slot: u32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub expected: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -526,6 +579,8 @@ pub struct Game {
     held: Vec<u32>,
     guests: Vec<Guest>,
     next_guest: u32,
+    /// Guests expected in the open phase to come (or this one): `expect`.
+    expected: Vec<Expected>,
     pub phase: usize,
     pub phase_tick: u32,
     pub day: u32,
@@ -547,6 +602,11 @@ pub struct Game {
 }
 
 const NONE: usize = usize::MAX;
+/// What a service on the house (`treat`) adds to a guest's mood when they have had it.
+const TREAT_MOOD: f64 = 0.1;
+/// What a seat at the unit of the guest they were expected to come with is worth when choosing one
+/// (a seat at a unit next to theirs: three quarters of it).
+const BESIDE: f64 = 2.0;
 
 fn is_zero(n: &u32) -> bool {
     *n == 0
@@ -614,6 +674,7 @@ impl Game {
             held: Vec::new(),
             guests: Vec::new(),
             next_guest: 1,
+            expected: Vec::new(),
             phase: 0,
             phase_tick: 0,
             day: 1,
@@ -1379,6 +1440,40 @@ impl Game {
                 }
                 self.leave(i, "shown the door", false);
             }
+            Command::Expect { guest, at, with } => {
+                let kind = self
+                    .rs
+                    .guests
+                    .iter()
+                    .position(|k| k.id == *guest)
+                    .ok_or_else(|| format!("there is no guest {guest:?}"))?;
+                if with.is_some_and(|w| w >= self.expected.len()) {
+                    return Err("there is no such expected guest to come with".into());
+                }
+                self.expected.push(Expected {
+                    kind,
+                    at: *at,
+                    with: *with,
+                    guest: None,
+                });
+            }
+            Command::Treat { guest, service } => {
+                if !self.rs.phases[self.phase].open {
+                    return Err("only while the doors are open".into());
+                }
+                let s = self
+                    .rs
+                    .services
+                    .iter()
+                    .position(|v| v.id == *service)
+                    .ok_or_else(|| format!("there is no service {service:?}"))?;
+                let g = self
+                    .guests
+                    .iter_mut()
+                    .find(|g| g.id == *guest)
+                    .ok_or("there is no such guest")?;
+                g.treat = Some(s);
+            }
             Command::Buy { market, item, qty } => self.cmd_buy(market, item, *qty)?,
             Command::Supply {
                 market,
@@ -1460,6 +1555,8 @@ impl Game {
             self.rs.phases[self.phase].night,
         );
         if open {
+            // Guests expected and not come are expected no more.
+            self.expected.clear();
             // The doors close: everyone still here leaves with what they have had.
             while !self.guests.is_empty() {
                 // Still waiting at a full house for their first seat: turned away (`turned-away`).
@@ -1537,6 +1634,21 @@ impl Game {
     }
 
     fn arrivals(&mut self, ph: &crate::script::PhaseDef) {
+        // Expected guests come at their tick (before anyone the dice bring).
+        for b in 0..self.expected.len() {
+            let ex = &self.expected[b];
+            if ex.guest.is_some() || ex.at > self.phase_tick || self.guests.len() >= self.max_guests
+            {
+                continue;
+            }
+            let beside = ex.with.and_then(|w| self.expected[w].guest);
+            let kind = ex.kind;
+            let id = self.admit(kind, true);
+            self.expected[b].guest = Some(id);
+            if let Some(g) = self.guests.last_mut() {
+                g.beside = beside;
+            }
+        }
         if self.guests.len() >= self.max_guests {
             return;
         }
@@ -1575,6 +1687,12 @@ impl Game {
                 break;
             }
         }
+        self.admit(kind, false);
+    }
+
+    /// A guest of a kind comes in at the entrance (the dice give their purse and stay). Returns their id.
+    fn admit(&mut self, kind: usize, expected: bool) -> u32 {
+        let entrance = self.entrance();
         let def = self.rs.guests[kind].clone();
         let mut needs = vec![0.0; self.rs.needs.len()];
         let mut grow = vec![0.0; self.rs.needs.len()];
@@ -1611,7 +1729,12 @@ impl Game {
             gloom: vec![0.0; def.dislikes.len()],
             spent: 0.0,
             seat: None,
+            slot: 0,
             served: false,
+            expected,
+            beside: None,
+            treat: None,
+            treated: false,
         };
         if self.shop_active() {
             self.on_arrival(&mut guest);
@@ -1622,7 +1745,9 @@ impl Game {
         self.events.push(Event::Arrive {
             guest: id,
             kind: def.id,
+            expected,
         });
+        id
     }
 
     /// The nearest cell (breadth first, from `from`) with a unit that can give a service for
@@ -1745,7 +1870,8 @@ impl Game {
                             .filter(|(t, _)| self.test_guest(t, c, g))
                             .map(|(_, a)| a)
                             .sum::<f64>();
-                        let score = likes + weight * mood - walk * f64::from(dist[p]);
+                        let score = likes + weight * mood - walk * f64::from(dist[p])
+                            + self.beside_bonus(gi, u);
                         if best.map_or(true, |(b, _, _)| score > b) {
                             best = Some((score, u, s));
                         }
@@ -1782,7 +1908,16 @@ impl Game {
         if self.guests[gi].seat.is_none() {
             if let Some((u, s)) = self.choose_seat(from, need, gi) {
                 if let Some(step) = self.route(from, self.unit_cell[u]) {
+                    let slot = (0..)
+                        .find(|k| {
+                            !self
+                                .guests
+                                .iter()
+                                .any(|o| o.seat == Some(u) && o.slot == *k)
+                        })
+                        .unwrap_or(0);
                     self.guests[gi].seat = Some(u);
+                    self.guests[gi].slot = slot;
                     self.held[u] += 1;
                     return Some((step, u, s));
                 }
@@ -1804,7 +1939,7 @@ impl Game {
         let cell = self.unit_cell[u];
         sv.units.contains(&self.unit_kind[u])
             && self.on_menu(s)
-            && self.unit_price(u, s) <= g.purse
+            && (g.treat == Some(s) || self.unit_price(u, s) <= g.purse)
             && sv.when.iter().all(|t| self.test(t, cell))
             && !sv.unless.iter().any(|t| self.test_guest(t, cell, g))
             && sv
@@ -1822,9 +1957,9 @@ impl Game {
         let g = &self.guests[gi];
         let fond = &self.rs.guests[g.kind].fond;
         let ok = |i: usize| self.rs.services[i].need == need && self.can_give(u, i, g);
-        fond.iter()
-            .copied()
-            .find(|&i| ok(i))
+        g.treat
+            .filter(|&i| ok(i))
+            .or_else(|| fond.iter().copied().find(|&i| ok(i)))
             .or_else(|| (0..self.rs.services.len()).find(|&i| ok(i)))
     }
 
@@ -1923,6 +2058,10 @@ impl Game {
             if def.fond.contains(&s) {
                 mood += def.fond_mood;
             }
+            if self.guests[i].treated {
+                mood += TREAT_MOOD;
+                self.guests[i].treated = false;
+            }
             let sv = &self.rs.services[s];
             let g = &mut self.guests[i];
             g.needs[sv.need] = (g.needs[sv.need] - sv.relief * relief).max(0.0);
@@ -1973,7 +2112,8 @@ impl Game {
         match self.seek(cell, need, i) {
             Some((step, u, s)) if step == cell => {
                 let sv = self.rs.services[s].clone();
-                let price = self.unit_price(u, s);
+                let free = self.guests[i].treat == Some(s);
+                let price = if free { 0.0 } else { self.unit_price(u, s) };
                 let active: Vec<usize> = self.active(u).collect();
                 let time: f64 = active
                     .iter()
@@ -2010,6 +2150,10 @@ impl Game {
                 g.waiting = 0;
                 g.busy = Some((u, time, s));
                 g.served = true;
+                if free {
+                    g.treat = None;
+                    g.treated = true;
+                }
                 if !self.ty.crew.is_empty() {
                     self.ty.served.push((g.id, u, s));
                 }
@@ -2020,6 +2164,7 @@ impl Game {
                     y,
                     z,
                     price,
+                    free,
                 });
             }
             Some((step, _, _)) => {
@@ -2316,7 +2461,69 @@ impl Game {
                 eat(&[u8::from(o.adulterated)]);
             }
         }
+        // Expected guests and treats (only games that use them: the others' fingerprints are as before).
+        if !self.expected.is_empty() {
+            eat(serde_json::to_string(&self.expected)
+                .unwrap_or_default()
+                .as_bytes());
+        }
+        for g in &self.guests {
+            if g.expected || g.treat.is_some() || g.treated {
+                eat(&g.id.to_le_bytes());
+                eat(&[u8::from(g.expected), u8::from(g.treated)]);
+                eat(&g.treat.map_or(u64::MAX, |s| s as u64).to_le_bytes());
+                eat(&g.beside.map_or(u64::MAX, u64::from).to_le_bytes());
+            }
+        }
         format!("{h:016x}")
+    }
+
+    /// Who holds which seat, at the units that `hold` seats: the unit, and which of its seats (the
+    /// lowest free one when they took it). Not part of the snapshot: a client that seats guests on
+    /// particular chairs, or a layer that wants to know who sits beside whom, asks for it.
+    pub fn seating(&self) -> Vec<SeatView> {
+        self.guests
+            .iter()
+            .filter_map(|g| {
+                let u = g.seat.filter(|&u| self.gb.units[u].alive)?;
+                let (x, y, z) = self.xyz(self.unit_cell[u]);
+                Some(SeatView {
+                    guest: g.id,
+                    kind: self.rs.guests[g.kind].id.clone(),
+                    x,
+                    y,
+                    z,
+                    unit: self.rs.units[self.unit_kind[u]].id.clone(),
+                    slot: g.slot,
+                    expected: g.expected,
+                })
+            })
+            .collect()
+    }
+
+    /// A seat at unit `u` for guest `gi`, expected to come with another guest: worth the most at the
+    /// same unit, a little less at a unit in a cell next to theirs (on the same level).
+    fn beside_bonus(&self, gi: usize, u: usize) -> f64 {
+        let Some(other) = self.guests[gi].beside else {
+            return 0.0;
+        };
+        let Some(v) = self
+            .guests
+            .iter()
+            .find(|o| o.id == other)
+            .and_then(|o| o.seat)
+        else {
+            return 0.0;
+        };
+        if u == v {
+            return BESIDE;
+        }
+        let (a, b) = (self.xyz(self.unit_cell[u]), self.xyz(self.unit_cell[v]));
+        if a.2 == b.2 && a.0.abs_diff(b.0) + a.1.abs_diff(b.1) == 1 {
+            BESIDE * 0.75
+        } else {
+            0.0
+        }
     }
 
     /// Inner walls and doors, each on the east or south side of its cell.

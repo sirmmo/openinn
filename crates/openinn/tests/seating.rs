@@ -218,7 +218,7 @@ fn guests_choose_the_seats_they_like() {
     let mut kinds: HashMap<u32, String> = HashMap::new();
     for (e, _) in &log {
         match e {
-            Event::Arrive { guest, kind } => {
+            Event::Arrive { guest, kind, .. } => {
                 kinds.insert(*guest, kind.clone());
             }
             Event::Serve {

@@ -908,7 +908,8 @@ end
 ```
 
 Each guest takes the free anchor nearest them and keeps it while they stay in that cell (or hold
-the seat); two guests never share one. They walk to the chair, sit facing the table, and stand
+the seat); two guests never share one. (A page that passes the engine's seat numbers, the
+`seating` op, to `view.setSeatSlots` sits a guest holding a seat on anchor number `slot` instead.) They walk to the chair, sit facing the table, and stand
 before walking off. Units without the line, or guests beyond its anchors, stand round the cell
 as before.
 

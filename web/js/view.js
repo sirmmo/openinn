@@ -669,6 +669,13 @@ export class View {
     this.sinceTick = 0;
   }
 
+  // The engine's seat numbers (the `seating` op: [{ guest, slot }]), so that a guest holding a seat
+  // sits on that seat's chair (its anchor in `seats-<unit>`) rather than the nearest free one: a page
+  // that says who sits beside whom (a story layer) and draws them there. null: the nearest, as before.
+  setSeatSlots(list) {
+    this.slots = list ? new Map(list.map((s) => [s.guest, s.slot])) : null;
+  }
+
   // Who sits where. A guest served at a unit whose look has `seats-<unit>` anchors, or back at the
   // unit whose seat they hold for the visit (`seat`, at units that `hold` seats), takes the free chair
   // nearest them, and keeps it while they stay in that cell: two guests never share one, and a
@@ -703,7 +710,9 @@ export class View {
       }
       const at = this.guests.get(g.id)?.obj.position || cellCenter(g.x, g.y, g.z);
       const near = (i) => this.seatPose({ key, unit: u.unit, i }, g).pos.distanceToSquared(at);
-      const i = free.reduce((a, b) => (near(b) < near(a) ? b : a));
+      // The engine's number for the seat they hold (setSeatSlots), when the page passes it.
+      const want = this.slots?.get(g.id);
+      const i = want !== undefined && free.includes(want) ? want : free.reduce((a, b) => (near(b) < near(a) ? b : a));
       used.set(i, g.id);
       this.seats.set(g.id, { key, unit: u.unit, i });
     }

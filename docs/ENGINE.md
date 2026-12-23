@@ -38,6 +38,8 @@ Commands are JSON objects tagged by `do`:
 | `{"do": "next"}` | phase without a length | Ends the phase (opens the doors) |
 | `{"do": "tick", "n": 1}` | timed phase | Runs the phase on for `n` ticks |
 | `{"do": "eject", "guest": 12}` | open phase | Shows a guest the door, without a review |
+| `{"do": "expect", "guest": "ottavio", "at": 40, "with": 0}` | any time | Expects a guest of a kind in the next open phase (or this one): they come in at its tick `at`, whatever their kind's weight and `if` lines (someone who said they would come). `with` (optional) is the number of an earlier expected guest of that phase (0 the first): this one comes for that one and chooses a seat beside theirs. Those not come when the doors close are expected no more |
+| `{"do": "treat", "guest": 12, "service": "atsukan"}` | open phase | Treats a guest to a service on the house: the next time they want what it gives they are offered it first (where they can be served it), it costs them nothing, and it pleases them a little more |
 
 The workshop's commands (rulesets with [workshop blocks](RULES.md#the-workshop)):
 
@@ -68,9 +70,10 @@ A business's commands (see [Rulesets](RULES.md#running-a-business-menus-crew-sto
 `apply` answers with what happened, tagged by `type`:
 
 * `phase` `{phase, day}`: a phase started.
-* `arrive` `{guest, kind}`: a guest came in.
+* `arrive` `{guest, kind}`: a guest came in (`expected: true` if an `expect` brought them).
 * `serve` `{guest, service, x, y, z, price}`: a guest was served at a unit and paid (the
-  price there: the service's, times the incremental layer's and the unit's combos').
+  price there: the service's, times the incremental layer's and the unit's combos'); `free: true`
+  and a price of 0 for a `treat`.
 * `leave` `{guest, kind, mood, why}`: a guest left; `why` is a phrase for the log ("time to
   go", "closing time", "no rest to be had", "shown the door").
 * `over` `{money, reputation, served}`: the season is over.
@@ -180,6 +183,7 @@ const answer = JSON.parse(new TextDecoder().decode(
 | `{"op": "apply", "command": {...}}` | `{view, events}`, or `{error}` and nothing changes |
 | `{"op": "view"}` | `{view}` |
 | `{"op": "save"}` | `{seed, mode, commands}` |
+| `{"op": "seating"}` | `{seating}`: who holds which seat at the units that `hold` seats, `[{guest, kind, x, y, z, unit, slot, expected}]` (`slot`: which of the unit's seats, 0 up, the lowest free one when they took it). `apply` with `"seating": true` adds it to its answer. Not in the view, so not in the fingerprint |
 | `{"op": "fingerprint"}` | `{fingerprint}`: a hash of the whole game (its view, the dice and what the view hides), to check that two replays agree |
 | `{"op": "preview", "method": "...", "parts": [[ingredient, n], ...]}` | `{preview: {name, recipe, quality, virtues, toxic, potency, doses, price, time, problem}}`: what a preparation would make, and why it cannot be made now (`problem`) |
 | `{"op": "assess", "guest": 12, "lot": 7}` | `{efficacy, harm}`: how well a lot would answer a guest's ailment, and the harm it would do (for bots and tests; a game need not show it) |
@@ -213,6 +217,26 @@ grows up and `-z` in one that goes down. `dwellings::import(&ruleset, mode, &doc
 back as a `plan` command (see [Rulesets](RULES.md#dwellings) for how). The Dwellings app has no
 import of its own, so this goes one way there: from Dwellings into OpenInn, and from OpenInn to
 any tool that reads the format.
+
+## Expected guests, treats and seats, for a layer on top
+
+A game can carry another layer on top of the inn, as a story layer does (OpenIzakaya's OpenInn
+host: regulars with arcs, overheard talk between neighbours). Three things are for it, and a game
+that uses none of them plays and fingerprints exactly as before:
+
+* **Who sits where** (`Game::seating`, the `seating` op): at units that `hold` seats, each guest
+  holding one has a seat number at that unit (`slot`), the lowest free when they took it, kept for
+  the visit. With the look's `seats-<unit>` anchors (seat `slot` is anchor `slot`) a layer can work
+  out who sits beside whom; the view sits guests on those chairs when the page passes the list to
+  `view.setSeatSlots(list)`.
+* **Expected guests** (`expect`): someone the layer wants tonight comes at a tick; two expected `with`
+  each other come for each other, and the second chooses a seat at the first's unit (or one in a cell
+  beside it) before any other. They pay, eat and review like anyone else.
+* **Treats** (`treat`): a dish or a drink on the house, through the inn's own service, stock and
+  kitchen: the economy stays the inn's.
+
+They are commands, so they are in the save; guests still expected and treats not yet given are in the
+fingerprint.
 
 ## Determinism and saves
 

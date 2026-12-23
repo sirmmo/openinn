@@ -787,6 +787,7 @@ impl Game {
             held: vec![0; self.held.len()],
             guests: Vec::new(),
             next_guest: self.next_guest,
+            expected: Vec::new(),
             phase: self.phase,
             phase_tick: self.phase_tick,
             day: self.day,

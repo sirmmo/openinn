@@ -116,9 +116,16 @@ pub fn handle(req: &Value) -> Result<Value, String> {
                     let c: Command = serde_json::from_value(req["command"].clone())
                         .map_err(|e| format!("command: {e}"))?;
                     let events = game.apply(c)?;
+                    // `"seating": true` adds who holds which seat (as the `seating` op).
+                    if req["seating"].as_bool() == Some(true) {
+                        return Ok(json!({ "view": game.snapshot(), "events": events, "seating": game.seating() }));
+                    }
                     Ok(json!({ "view": game.snapshot(), "events": events }))
                 }
                 "view" => Ok(json!({ "view": game.snapshot() })),
+                // Who holds which seat at the units that `hold` seats, and which of the unit's
+                // seats (not in the view: see Game::seating).
+                "seating" => Ok(json!({ "seating": game.seating() })),
                 // The shop as it would be with a command applied (or as it is), its layers
                 // settled: a placement's effect before it is made. Nothing changes.
                 "forecast" => {
