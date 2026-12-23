@@ -207,6 +207,24 @@ fn a_guest_expected_with_another_sits_beside_them() {
     let mut slots: Vec<u32> = seen.iter().map(|s| s.slot).collect();
     slots.sort();
     assert_eq!(slots, vec![0, 1], "two seats of one table: {seen:?}");
+    // Someone expected to be joined chooses a unit with room for two: a solo (who sits at the
+    // counter) waits at a counter with both seats free for the one who comes for them.
+    let mut g = game(&text, "awaited");
+    expect(&mut g, "solo", 10, None);
+    expect(&mut g, "solo", 25, Some(0));
+    let mut both = Vec::new();
+    night(&mut g, |g, _| {
+        let s = g.seating();
+        if s.len() == 2 && both.is_empty() {
+            both = s;
+        }
+    });
+    assert_eq!(both.len(), 2);
+    assert_eq!(
+        (both[0].x, both[0].unit.as_str()),
+        (both[1].x, both[1].unit.as_str()),
+        "{both:?}"
+    );
     // Without the `with`, the solo sits at the counter.
     let mut g = game(&text, "beside");
     expect(&mut g, "group", 10, None);

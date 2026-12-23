@@ -230,8 +230,8 @@ that uses none of them plays and fingerprints exactly as before:
   out who sits beside whom; the view sits guests on those chairs when the page passes the list to
   `view.setSeatSlots(list)`.
 * **Expected guests** (`expect`): someone the layer wants tonight comes at a tick; two expected `with`
-  each other come for each other, and the second chooses a seat at the first's unit (or one in a cell
-  beside it) before any other. They pay, eat and review like anyone else.
+  each other come for each other: the first chooses a unit with a seat to spare and keeps it for the
+  second, who sits there (or, if it is gone, at a unit in a cell beside it) before anywhere else. They pay, eat and review like anyone else.
 * **Treats** (`treat`): a dish or a drink on the house, through the inn's own service, stock and
   kitchen: the economy stays the inn's.
 

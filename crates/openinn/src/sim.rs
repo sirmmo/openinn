@@ -503,6 +503,9 @@ struct Guest {
     /// Came because expected; expected to come with this guest, whose seat they choose to sit beside.
     expected: bool,
     beside: Option<u32>,
+    /// Someone is expected to come for them: they choose a unit with a seat to spare, and keep it
+    /// for them until they come.
+    awaited: bool,
     /// A service on the house (`treat`), until they are given it; being given it now.
     treat: Option<usize>,
     treated: bool,
@@ -1643,10 +1646,12 @@ impl Game {
             }
             let beside = ex.with.and_then(|w| self.expected[w].guest);
             let kind = ex.kind;
+            let awaited = self.expected.iter().any(|o| o.with == Some(b));
             let id = self.admit(kind, true);
             self.expected[b].guest = Some(id);
             if let Some(g) = self.guests.last_mut() {
                 g.beside = beside;
+                g.awaited = awaited;
             }
         }
         if self.guests.len() >= self.max_guests {
@@ -1733,6 +1738,7 @@ impl Game {
             served: false,
             expected,
             beside: None,
+            awaited: false,
             treat: None,
             treated: false,
         };
@@ -1796,7 +1802,7 @@ impl Game {
         }
         match self.guests[gi].seat {
             Some(s) => s == u,
-            None => self.held[u] < k.seats,
+            None => self.held[u] + self.kept_for_others(u, gi) < k.seats,
         }
     }
 
@@ -1919,6 +1925,12 @@ impl Game {
                     self.guests[gi].seat = Some(u);
                     self.guests[gi].slot = slot;
                     self.held[u] += 1;
+                    // Come for someone: the seat they kept is taken now.
+                    if let Some(other) = self.guests[gi].beside {
+                        if let Some(o) = self.guests.iter_mut().find(|o| o.id == other) {
+                            o.awaited = false;
+                        }
+                    }
                     return Some((step, u, s));
                 }
             }
@@ -2470,7 +2482,11 @@ impl Game {
         for g in &self.guests {
             if g.expected || g.treat.is_some() || g.treated {
                 eat(&g.id.to_le_bytes());
-                eat(&[u8::from(g.expected), u8::from(g.treated)]);
+                eat(&[
+                    u8::from(g.expected),
+                    u8::from(g.treated),
+                    u8::from(g.awaited),
+                ]);
                 eat(&g.treat.map_or(u64::MAX, |s| s as u64).to_le_bytes());
                 eat(&g.beside.map_or(u64::MAX, u64::from).to_le_bytes());
             }
@@ -2501,10 +2517,28 @@ impl Game {
             .collect()
     }
 
+    /// Seats at unit `u` kept for someone expected to come for a guest sitting there (one each,
+    /// until they come), except for guest `gi` if they are the one coming.
+    fn kept_for_others(&self, u: usize, gi: usize) -> u32 {
+        let me = self.guests[gi].beside;
+        self.guests
+            .iter()
+            .filter(|o| o.awaited && o.seat == Some(u) && Some(o.id) != me)
+            .count() as u32
+    }
+
     /// A seat at unit `u` for guest `gi`, expected to come with another guest: worth the most at the
-    /// same unit, a little less at a unit in a cell next to theirs (on the same level).
+    /// same unit, a little less at a unit in a cell next to theirs (on the same level). For a guest
+    /// someone else is expected to come for: half of it at a unit with two seats free.
     fn beside_bonus(&self, gi: usize, u: usize) -> f64 {
         let Some(other) = self.guests[gi].beside else {
+            // Someone is coming for them: a unit with a seat to spare for the other.
+            if self.guests[gi].awaited {
+                let k = &self.rs.units[self.unit_kind[u]];
+                if self.held[u] + 2 <= k.seats {
+                    return BESIDE * 0.5;
+                }
+            }
             return 0.0;
         };
         let Some(v) = self
